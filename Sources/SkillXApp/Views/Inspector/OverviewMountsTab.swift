@@ -1,0 +1,700 @@
+import SwiftUI
+import SkillXCore
+
+struct OverviewMountsTab: View {
+    @Bindable var store: AppStore
+    let skill: SkillRecord
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                agentMatrixCard
+                healthAndMetadataCard
+                skillMarkdownPreviewCard
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 4)
+            .padding(.bottom, 28)
+        }
+    }
+
+    // MARK: - Agent Mount Matrix Card (Prototype 4-column single-line grid)
+
+    private var agentMatrixCard: some View {
+        VStack(spacing: 0) {
+            // Card Header bar inside the card
+            HStack {
+                Text("AGENT MOUNT MATRIX")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.5)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                if skill.isProtected {
+                    Label("Locked by external manager", systemImage: "lock.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DesignTokens.ownershipColor(for: skill.ownership))
+                } else if skill.ownership.isUnmanagedLocal {
+                    Text("Move to Library to toggle symlinks")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Symlinked from ~/.skillx/library/\(skill.name.rawValue)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(DesignTokens.statusSyncedText)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(DesignTokens.surfaceCard)
+
+            Divider().overlay(DesignTokens.borderSubtle)
+
+            ForEach(Array(store.settings.targets.filter(\.isEnabled).enumerated()), id: \.element.id) { index, target in
+                if index > 0 {
+                    Divider().overlay(DesignTokens.borderSubtle)
+                }
+                agentRow(for: target)
+            }
+        }
+        .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(DesignTokens.borderSubtle, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder
+    private func agentRow(for target: AgentTarget) -> some View {
+        let instance = skill.agentInstances.first { $0.agentId == target.id }
+        let state = instance?.mountState ?? .notMounted
+        let inherited = store.inheritedInstance(of: skill, for: target)
+        let isInheritedOnly = !state.isMounted && inherited != nil
+        let isRedundantDuplicate = state.isMounted && !state.isBroken && inherited != nil
+        let isMountedSymlink: Bool = {
+            if case .symlink = state { return true }
+            return false
+        }()
+
+        HStack(spacing: 12) {
+            // Col 1: Agent brand icon + name (148pt)
+            HStack(spacing: 8) {
+                AgentIconView(agentId: target.id, size: 15)
+                Text(target.displayName)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .lineLimit(1)
+            }
+            .frame(width: 148, alignment: .leading)
+
+            // Col 2: Monospace path (flexible)
+            Text(isInheritedOnly ? "~/.agents/skills (inherited)" : target.skillsPath)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Col 3: State Tag (188pt with fixedSize pills so text never wraps mid-word)
+            HStack(spacing: 6) {
+                if isInheritedOnly {
+                    inheritedSharedPill(inherited!)
+                } else {
+                    mountStatePill(state)
+                    if isRedundantDuplicate {
+                        Text("+ Shared")
+                            .font(.system(size: 10, weight: .medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(DesignTokens.surfaceHover, in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(DesignTokens.borderSubtle, lineWidth: 1))
+                            .foregroundStyle(.secondary)
+                            .help("\(target.displayName) already reads ~/.agents/skills automatically; direct mount in \(target.skillsPath) is optional.")
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(width: 188, alignment: .leading)
+
+            // Col 4: Lock or Switch (52pt)
+            Group {
+                if skill.isProtected {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(DesignTokens.ownershipColor(for: skill.ownership))
+                        .help("Read-only: managed by \(skill.ownership.displayLabel)")
+                        .accessibilityLabel("Locked by \(skill.ownership.displayLabel)")
+                } else if !target.supportsSymlinkMount {
+                    Text("Manual")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                } else if skill.ownership.isSkillXManaged {
+                    Toggle("", isOn: Binding<Bool>(
+                        get: { isMountedSymlink },
+                        set: { desired in
+                            store.toggleMount(skill: skill, target: target, mount: desired)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(store.isLockfileGuardTripped || store.isExecutingMutation)
+                    .accessibilityLabel("Mount \(skill.name.rawValue) in \(target.displayName)")
+                } else {
+                    Toggle("", isOn: Binding<Bool>(
+                        get: { state.isMounted },
+                        set: { _ in
+                            store.requestMoveToLibrary(skill: skill)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(store.isLockfileGuardTripped)
+                    .help("Move to SkillX Library first to sync symlinks across agents")
+                    .accessibilityLabel("Move \(skill.name.rawValue) to SkillX Library")
+                }
+            }
+            .frame(width: 48, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9.5)
+    }
+
+    @ViewBuilder
+    private func inheritedSharedPill(_ inherited: SkillInstance) -> some View {
+        let isAk = inherited.ownership.isAgentKit
+        let fg = isAk ? DesignTokens.ownerAgentKit : DesignTokens.ownerExternal
+        let bg = isAk ? DesignTokens.ownerAgentKit.opacity(0.14) : DesignTokens.surfaceHover
+        HStack(spacing: 4) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.system(size: 9.5))
+            Text(isAk ? "ak via ~/.agents" : "via ~/.agents")
+                .font(.system(size: 10.5, weight: .medium))
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2.5)
+        .background(bg, in: RoundedRectangle(cornerRadius: 5))
+        .overlay(RoundedRectangle(cornerRadius: 5).stroke(fg.opacity(0.25), lineWidth: 1))
+        .foregroundStyle(fg)
+        .help("Active automatically via shared root ~/.agents/skills")
+    }
+
+    @ViewBuilder
+    private func mountStatePill(_ state: MountState) -> some View {
+        switch state {
+        case .notMounted:
+            Text("—")
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+        default:
+            let (bg, fg, symbol): (Color, Color, String) = {
+                switch state {
+                case .symlink:
+                    return (DesignTokens.statusSynced.opacity(0.14), DesignTokens.statusSyncedText, "link")
+                case .copy:
+                    return (DesignTokens.statusDrifted.opacity(0.14), DesignTokens.statusDriftedText, "doc.on.doc")
+                case .agentKitCopy:
+                    return (DesignTokens.ownerAgentKit.opacity(0.14), DesignTokens.ownerAgentKit, "lock.fill")
+                case .brokenSymlink:
+                    return (DesignTokens.statusError.opacity(0.15), DesignTokens.statusErrorText, "exclamationmark.triangle.fill")
+                case .notMounted:
+                    return (.clear, .secondary, "minus")
+                }
+            }()
+
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 9.5))
+                Text(state.label)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2.5)
+            .background(bg, in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(fg)
+        }
+    }
+
+    // MARK: - Frontmatter & Health Card (Seamless 3-column metrics strip + KV grid)
+
+    private var healthAndMetadataCard: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("FRONTMATTER & HEALTH")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.5)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                if skill.hasSensitiveFiles {
+                    Label("Contains .env / key", systemImage: "key.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DesignTokens.statusDriftedText)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider().overlay(DesignTokens.borderSubtle)
+
+            // Seamless 3-column metrics strip separated by 1px dividers (matching prototype `.metrics-grid`)
+            HStack(spacing: 0) {
+                metricCell(
+                    label: "Spec Status",
+                    value: (skill.frontmatter?.isValidSpec == true) ? "Valid" : "Issues",
+                    symbol: (skill.frontmatter?.isValidSpec == true) ? "checkmark.circle.fill" : "exclamationmark.octagon.fill",
+                    tint: (skill.frontmatter?.isValidSpec == true) ? DesignTokens.statusSyncedText : DesignTokens.statusErrorText
+                )
+                Divider().overlay(DesignTokens.borderSubtle)
+                metricCell(
+                    label: "Metadata Tokens / turn",
+                    value: "~\(DesignTokens.formatTokens(skill.estimatedMetadataTokens))",
+                    symbol: "cpu",
+                    tint: DesignTokens.accentPrimary
+                )
+                Divider().overlay(DesignTokens.borderSubtle)
+                metricCell(
+                    label: "Disk Footprint",
+                    value: DesignTokens.formatBytes(skill.totalDiskBytes),
+                    symbol: "internaldrive",
+                    tint: .secondary
+                )
+            }
+            .frame(height: 62)
+
+            Divider().overlay(DesignTokens.borderSubtle)
+
+            // 2-column YAML frontmatter grid
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 7) {
+                frontmatterRow("name", skill.frontmatter?.name ?? "—")
+                frontmatterRow("version", skill.version ?? "—")
+                frontmatterRow("license", skill.frontmatter?.license ?? "—")
+                frontmatterRow("compatibility", skill.frontmatter?.compatibility ?? "—")
+                if let lib = skill.libraryPath {
+                    frontmatterRow("library", DesignTokens.shortenHomePath(lib.path))
+                }
+                if skill.hasSensitiveFiles {
+                    frontmatterRow("sensitive", skill.sensitiveFiles.joined(separator: ", "))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+
+            if !skill.healthFindings.isEmpty {
+                Divider().overlay(DesignTokens.borderSubtle)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(skill.healthFindings) { finding in
+                        HStack(alignment: .top, spacing: 8) {
+                            let iconName: String = {
+                                switch finding.severity {
+                                case .error: return "xmark.octagon.fill"
+                                case .warning: return "exclamationmark.triangle.fill"
+                                case .info: return "info.circle.fill"
+                                }
+                            }()
+                            let iconColor: Color = {
+                                switch finding.severity {
+                                case .error: return DesignTokens.statusError
+                                case .warning: return DesignTokens.statusDrifted
+                                case .info: return DesignTokens.accentPrimary
+                                }
+                            }()
+                            Image(systemName: iconName)
+                                .foregroundStyle(iconColor)
+                                .font(.system(size: 12))
+                            Text(finding.message)
+                                .font(.system(size: 12))
+                                .foregroundStyle(finding.severity == .info ? .secondary : .primary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+        }
+        .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(DesignTokens.borderSubtle, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func metricCell(label: String, value: String, symbol: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(tint)
+                Text(value)
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+    }
+
+    private func frontmatterRow(_ key: String, _ value: String) -> some View {
+        GridRow {
+            Text(key)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .frame(width: 110, alignment: .leading)
+            Text(value)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+        }
+    }
+
+    // MARK: - SKILL.md Preview Card
+
+    private var skillMarkdownPreviewCard: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("SKILL.MD PREVIEW")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.5)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                if let primaryURL = skill.primarySourceURL?.appendingPathComponent("SKILL.md") {
+                    Button {
+                        store.openInEditor(url: primaryURL)
+                    } label: {
+                        Label("Open in Editor", systemImage: "square.and.pencil")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            Divider().overlay(DesignTokens.borderSubtle)
+
+            VStack(alignment: .leading, spacing: 8) {
+                let bodyText = skill.frontmatter?.body ?? ""
+                if bodyText.isEmpty {
+                    Text("No Markdown instructions found in SKILL.md.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                } else {
+                    MarkdownSafeText(markdown: bodyText, stripFrontmatter: false)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(DesignTokens.borderSubtle, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+// MARK: - Upgraded Rich Safe Markdown Renderer (Fenced Code Blocks, Tables, Lists, https-only Links)
+
+struct MarkdownSafeText: View {
+    let markdown: String
+    var stripFrontmatter: Bool = false
+
+    private enum Block: Identifiable {
+        case heading(id: Int, level: Int, text: String)
+        case paragraph(id: Int, text: String)
+        case codeBlock(id: Int, language: String, code: String)
+        case table(id: Int, headers: [String], rows: [[String]])
+        case listItem(id: Int, bullet: String, text: String)
+        case quote(id: Int, text: String)
+        case divider(id: Int)
+
+        var id: Int {
+            switch self {
+            case .heading(let id, _, _),
+                 .paragraph(let id, _),
+                 .codeBlock(let id, _, _),
+                 .table(let id, _, _),
+                 .listItem(let id, _, _),
+                 .quote(let id, _),
+                 .divider(let id):
+                return id
+            }
+        }
+    }
+
+    var body: some View {
+        let blocks = parseBlocks(from: cleanedMarkdown)
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(blocks) { block in
+                switch block {
+                case .heading(_, let level, let text):
+                    inlineMarkdown(text)
+                        .font(.system(size: level == 1 ? 16.5 : (level == 2 ? 14.5 : 13), weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.top, level == 1 ? 4 : 6)
+
+                case .paragraph(_, let text):
+                    inlineMarkdown(text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                        .lineSpacing(3.5)
+
+                case .codeBlock(_, let lang, let code):
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !lang.isEmpty {
+                            Text(lang)
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                            Divider().overlay(DesignTokens.borderSubtle)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(code)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .padding(10)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DesignTokens.surfaceWindow, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderSubtle, lineWidth: 1))
+
+                case .table(_, let headers, let rows):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            HStack(spacing: 0) {
+                                ForEach(Array(headers.enumerated()), id: \.offset) { _, h in
+                                    inlineMarkdown(h)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .frame(minWidth: 120, maxWidth: 260, alignment: .leading)
+                                }
+                            }
+                            .background(DesignTokens.surfaceElevated)
+
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                Divider().overlay(DesignTokens.borderSubtle)
+                                HStack(alignment: .top, spacing: 0) {
+                                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                        inlineMarkdown(cell)
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .frame(minWidth: 120, maxWidth: 260, alignment: .leading)
+                                    }
+                                }
+                            }
+                        }
+                        .background(DesignTokens.surfaceWindow, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderSubtle, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    }
+
+                case .listItem(_, let bullet, let text):
+                    HStack(alignment: .top, spacing: 7) {
+                        Text(bullet)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 14, alignment: .trailing)
+                        inlineMarkdown(text)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(.secondary)
+                            .lineSpacing(3)
+                    }
+
+                case .quote(_, let text):
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(DesignTokens.accentPrimary.opacity(0.6))
+                            .frame(width: 3)
+                        inlineMarkdown(text)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+
+                case .divider:
+                    Divider().overlay(DesignTokens.borderSubtle)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme?.lowercased() == "https" else {
+                return .discarded
+            }
+            return .systemAction
+        })
+    }
+
+    private var cleanedMarkdown: String {
+        let normalized = markdown.replacingOccurrences(of: "\r\n", with: "\n")
+        guard stripFrontmatter, normalized.hasPrefix("---\n") else {
+            return normalized
+        }
+        let lines = normalized.components(separatedBy: "\n")
+        for idx in 1..<lines.count {
+            let trimmed = lines[idx].trimmingCharacters(in: .whitespaces)
+            if trimmed == "---" || trimmed == "..." {
+                return lines[(idx + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return normalized
+    }
+
+    private func inlineMarkdown(_ text: String) -> Text {
+        if let attr = try? AttributedString(
+            markdown: text,
+            options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            return Text(attr)
+        }
+        return Text(text)
+    }
+
+    private func parseBlocks(from source: String) -> [Block] {
+        let lines = source.components(separatedBy: "\n")
+        var blocks: [Block] = []
+        var i = 0
+        var nextID = 0
+
+        while i < lines.count {
+            let line = lines[i]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+
+            if trimmed.isEmpty {
+                i += 1
+                continue
+            }
+
+            // Fenced code block ```
+            if trimmed.hasPrefix("```") {
+                let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                var codeLines: [String] = []
+                i += 1
+                while i < lines.count {
+                    if lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                        i += 1
+                        break
+                    }
+                    codeLines.append(lines[i])
+                    i += 1
+                }
+                blocks.append(.codeBlock(id: nextID, language: lang, code: codeLines.joined(separator: "\n")))
+                nextID += 1
+                continue
+            }
+
+            // Pipe table
+            if trimmed.hasPrefix("|"), i + 1 < lines.count,
+               lines[i + 1].trimmingCharacters(in: .whitespaces).contains("|"),
+               lines[i + 1].contains("-") {
+                let headers = splitTableRow(trimmed)
+                i += 2 // skip header + separator
+                var rows: [[String]] = []
+                while i < lines.count {
+                    let rowTrim = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard rowTrim.hasPrefix("|") else { break }
+                    rows.append(splitTableRow(rowTrim))
+                    i += 1
+                }
+                blocks.append(.table(id: nextID, headers: headers, rows: rows))
+                nextID += 1
+                continue
+            }
+
+            // Headings
+            if trimmed.hasPrefix("### ") {
+                blocks.append(.heading(id: nextID, level: 3, text: String(trimmed.dropFirst(4))))
+                nextID += 1; i += 1; continue
+            }
+            if trimmed.hasPrefix("## ") {
+                blocks.append(.heading(id: nextID, level: 2, text: String(trimmed.dropFirst(3))))
+                nextID += 1; i += 1; continue
+            }
+            if trimmed.hasPrefix("# ") {
+                blocks.append(.heading(id: nextID, level: 1, text: String(trimmed.dropFirst(2))))
+                nextID += 1; i += 1; continue
+            }
+
+            // Horizontal rule
+            if trimmed == "---" || trimmed == "***" {
+                blocks.append(.divider(id: nextID))
+                nextID += 1; i += 1; continue
+            }
+
+            // Blockquote
+            if trimmed.hasPrefix("> ") {
+                blocks.append(.quote(id: nextID, text: String(trimmed.dropFirst(2))))
+                nextID += 1; i += 1; continue
+            }
+
+            // Unordered list
+            if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                blocks.append(.listItem(id: nextID, bullet: "•", text: String(trimmed.dropFirst(2))))
+                nextID += 1; i += 1; continue
+            }
+
+            // Numbered list
+            if let dotIdx = trimmed.firstIndex(of: "."),
+               trimmed[..<dotIdx].allSatisfy(\.isNumber),
+               !trimmed[..<dotIdx].isEmpty,
+               trimmed.index(after: dotIdx) < trimmed.endIndex,
+               trimmed[trimmed.index(after: dotIdx)] == " " {
+                let num = String(trimmed[..<dotIdx]) + "."
+                let body = String(trimmed[trimmed.index(dotIdx, offsetBy: 2)...])
+                blocks.append(.listItem(id: nextID, bullet: num, text: body))
+                nextID += 1; i += 1; continue
+            }
+
+            // Paragraph (coalesce consecutive plain lines)
+            var paraLines = [trimmed]
+            i += 1
+            while i < lines.count {
+                let nextTrim = lines[i].trimmingCharacters(in: .whitespaces)
+                if nextTrim.isEmpty ||
+                   nextTrim.hasPrefix("#") ||
+                   nextTrim.hasPrefix("```") ||
+                   nextTrim.hasPrefix("- ") ||
+                   nextTrim.hasPrefix("* ") ||
+                   nextTrim.hasPrefix("> ") ||
+                   nextTrim.hasPrefix("|") ||
+                   nextTrim == "---" {
+                    break
+                }
+                paraLines.append(nextTrim)
+                i += 1
+            }
+            blocks.append(.paragraph(id: nextID, text: paraLines.joined(separator: " ")))
+            nextID += 1
+        }
+
+        return blocks
+    }
+
+    private func splitTableRow(_ row: String) -> [String] {
+        var trimmed = row.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("|") { trimmed.removeFirst() }
+        if trimmed.hasSuffix("|") { trimmed.removeLast() }
+        return trimmed.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+}
