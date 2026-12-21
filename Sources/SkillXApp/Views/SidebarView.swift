@@ -77,11 +77,15 @@ struct SidebarView: View {
                     navGroup("PROFILES") {
                         ForEach(store.profilesFile.profiles) { profile in
                             let isActive = profile.id == store.profilesFile.activeProfileId
-                            Button {
+                            SidebarHoverRow(
+                                isSelected: isActive,
+                                useSubtleSelection: true,
+                                isDisabled: store.isMutationModalOpen
+                            ) {
                                 if !isActive {
                                     store.switchProfile(profile)
                                 }
-                            } label: {
+                            } content: {
                                 HStack(spacing: 8) {
                                     Image(systemName: isActive ? "largecircle.fill.circle" : "circle")
                                         .font(.system(size: 11.5))
@@ -94,16 +98,7 @@ struct SidebarView: View {
                                     Spacer(minLength: 4)
                                     countPill(profile.uniqueSkillCount, style: .neutral)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(
-                                    isActive ? DesignTokens.surfaceHover : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 7)
-                                )
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .disabled(store.isMutationModalOpen)
                             .contextMenu {
                                 Button("Activate Profile") {
                                     store.switchProfile(profile)
@@ -124,10 +119,10 @@ struct SidebarView: View {
                             }
                         }
 
-                        Button {
+                        SidebarHoverRow(isSelected: false) {
                             store.editingProfile = nil
                             store.isProfileEditorPresented = true
-                        } label: {
+                        } content: {
                             HStack(spacing: 8) {
                                 Image(systemName: "plus.circle")
                                     .font(.system(size: 11.5))
@@ -138,11 +133,7 @@ struct SidebarView: View {
                                     .foregroundStyle(.secondary)
                                 Spacer()
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
 
                     navGroup("TOOLS") {
@@ -204,31 +195,19 @@ struct SidebarView: View {
     private func agentNavButton(target: AgentTarget) -> some View {
         let section = SidebarSection.agent(target.id)
         let isSelected = store.sidebarSelection == section
-        return Button {
+        return SidebarHoverRow(isSelected: isSelected) {
             store.sidebarSelection = section
-        } label: {
+        } content: {
             HStack(spacing: 8) {
                 AgentIconView(agentId: target.id, size: 15)
                 Text(target.displayName)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 countPill(store.skillCount(forAgentId: target.id), style: .neutral)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                isSelected ? DesignTokens.selectedBg : Color.clear,
-                in: RoundedRectangle(cornerRadius: 7)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(isSelected ? DesignTokens.selectedBorder.opacity(0.6) : Color.clear, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     private func navButton(
@@ -240,16 +219,16 @@ struct SidebarView: View {
         section: SidebarSection
     ) -> some View {
         let isSelected = store.sidebarSelection == section
-        return Button {
+        return SidebarHoverRow(isSelected: isSelected) {
             store.sidebarSelection = section
-        } label: {
+        } content: {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
                     .font(.system(size: 12))
                     .foregroundStyle(isSelected ? .primary : symbolColor)
                     .frame(width: 15)
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? .primary : .secondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -257,19 +236,7 @@ struct SidebarView: View {
                     countPill(count, style: badgeStyle)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                isSelected ? DesignTokens.selectedBg : Color.clear,
-                in: RoundedRectangle(cornerRadius: 7)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7)
-                    .stroke(isSelected ? DesignTokens.selectedBorder.opacity(0.6) : Color.clear, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -291,5 +258,50 @@ struct SidebarView: View {
             .padding(.vertical, 1.5)
             .background(bg, in: Capsule())
             .foregroundStyle(fg)
+    }
+}
+
+private struct SidebarHoverRow<Content: View>: View {
+    let isSelected: Bool
+    var useSubtleSelection: Bool = false
+    var isDisabled: Bool = false
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var isHovered: Bool = false
+
+    private var fillColor: Color {
+        if isSelected {
+            return useSubtleSelection ? DesignTokens.surfaceElevated : DesignTokens.selectedBg
+        }
+        return isHovered ? DesignTokens.surfaceHover : Color.clear
+    }
+
+    private var borderColor: Color {
+        if isSelected {
+            return useSubtleSelection ? DesignTokens.borderSubtle : DesignTokens.selectedBorder.opacity(0.65)
+        }
+        return Color.clear
+    }
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(fillColor, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .stroke(borderColor, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 }

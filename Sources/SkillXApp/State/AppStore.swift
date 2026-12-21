@@ -85,13 +85,25 @@ final class AppStore {
 
     // Navigation & selection
     var sidebarSelection: SidebarSection = .allSkills {
-        didSet { ensureSelectionInFilteredList() }
+        didSet {
+            guard sidebarSelection != oldValue else { return }
+            recomputeFilteredSkills()
+            ensureSelectionInFilteredList()
+        }
     }
     var listFilterChip: ListFilterChip = .all {
-        didSet { ensureSelectionInFilteredList() }
+        didSet {
+            guard listFilterChip != oldValue else { return }
+            recomputeFilteredSkills()
+            ensureSelectionInFilteredList()
+        }
     }
     var searchText: String = "" {
-        didSet { ensureSelectionInFilteredList() }
+        didSet {
+            guard searchText != oldValue else { return }
+            recomputeFilteredSkills()
+            ensureSelectionInFilteredList()
+        }
     }
     var selectedSkillID: String?
     var selectedInspectorTab: InspectorTab = .overview
@@ -168,14 +180,103 @@ final class AppStore {
         profilesFile.activeProfile
     }
 
+    // MARK: - Cached Derived State (Recomputed only on scan/settings/filter change)
+
+    private(set) var filteredSkills: [SkillRecord] = []
+    private(set) var totalSkillCount: Int = 0
+    private(set) var skillXCount: Int = 0
+    private(set) var unmanagedCount: Int = 0
+    private(set) var driftedCount: Int = 0
+    private(set) var healthIssuesCount: Int = 0
+    private(set) var agentKitCount: Int = 0
+    private(set) var otherExternalCount: Int = 0
+    private(set) var actionableIssueSkills: [SkillRecord] = []
+
+    @ObservationIgnored private var skillsByID: [String: SkillRecord] = [:]
+    @ObservationIgnored private var enabledTargetIDs: Set<String> = []
+    @ObservationIgnored private var effectiveRootIDsByAgent: [String: Set<String>] = [:]
+    @ObservationIgnored private var agentSkillCounts: [String: Int] = [:]
+    @ObservationIgnored private var agentInheritedOnlyIDs: [String: Set<String>] = [:]
+    @ObservationIgnored private var searchIndexByID: [String: String] = [:]
+
     var selectedSkill: SkillRecord? {
         guard let selectedSkillID else { return nil }
-        return skills.first { $0.id == selectedSkillID }
+        return skillsByID[selectedSkillID]
     }
 
-    // MARK: - Filtered Skills & Counts
+    private func recomputeDerivedCaches() {
+        let enabledIds = Set(settings.targets.filter(\.isEnabled).map(\.id))
+        enabledTargetIDs = enabledIds
 
-    var filteredSkills: [SkillRecord] {
+        var effectiveMap: [String: Set<String>] = [:]
+        var inheritedOnlyMap: [String: Set<String>] = [:]
+        for target in settings.targets {
+            var ids: Set<String> = [target.id]
+            var validInherited: Set<String> = []
+            for inherited in target.inheritedRootIds where enabledIds.contains(inherited) {
+                ids.insert(inherited)
+                validInherited.insert(inherited)
+            }
+            effectiveMap[target.id] = ids
+            if !validInherited.isEmpty {
+                inheritedOnlyMap[target.id] = validInherited
+            }
+        }
+        effectiveRootIDsByAgent = effectiveMap
+
+        var byID: [String: SkillRecord] = Dictionary(minimumCapacity: skills.count)
+        var searchMap: [String: String] = Dictionary(minimumCapacity: skills.count)
+        var sx = 0, unm = 0, drift = 0, health = 0, ak = 0, otherExt = 0
+        var issues: [SkillRecord] = []
+        var countsByAgent: [String: Int] = [:]
+        var inheritedSkillIDsByAgent: [String: Set<String>] = [:]
+
+        for skill in skills {
+            byID[skill.id] = skill
+            searchMap[skill.id] = "\(skill.name.rawValue)\n\(skill.displayName)\n\(skill.description)\n\(skill.ownership.displayLabel)".lowercased()
+
+            if skill.ownership.isSkillXManaged { sx += 1 }
+            if skill.ownership.isUnmanagedLocal { unm += 1 }
+            if skill.isDrifted { drift += 1 }
+            if skill.hasHealthIssues { health += 1 }
+            if skill.ownership.isAgentKit {
+                ak += 1
+            } else if skill.isProtected {
+                otherExt += 1
+            }
+            if skill.isDrifted || skill.hasHealthIssues {
+                issues.append(skill)
+            }
+
+            let mountedIds = Set(skill.agentInstances.compactMap { $0.mountState.isMounted ? $0.agentId : nil })
+            for target in settings.targets where target.isEnabled {
+                let effIds = effectiveMap[target.id] ?? [target.id]
+                if !mountedIds.isDisjoint(with: effIds) {
+                    countsByAgent[target.id, default: 0] += 1
+                }
+                if let validInherited = inheritedOnlyMap[target.id],
+                   !mountedIds.contains(target.id),
+                   !mountedIds.isDisjoint(with: validInherited) {
+                    inheritedSkillIDsByAgent[target.id, default: []].insert(skill.id)
+                }
+            }
+        }
+
+        skillsByID = byID
+        searchIndexByID = searchMap
+        totalSkillCount = skills.count
+        skillXCount = sx
+        unmanagedCount = unm
+        driftedCount = drift
+        healthIssuesCount = health
+        agentKitCount = ak
+        otherExternalCount = otherExt
+        actionableIssueSkills = issues
+        agentSkillCounts = countsByAgent
+        agentInheritedOnlyIDs = inheritedSkillIDsByAgent
+    }
+
+    private func recomputeFilteredSkills() {
         var result = skills
 
         switch sidebarSelection {
@@ -214,29 +315,23 @@ final class AppStore {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !q.isEmpty {
             result = result.filter { skill in
-                skill.name.rawValue.lowercased().contains(q) ||
-                skill.displayName.lowercased().contains(q) ||
-                skill.description.lowercased().contains(q) ||
-                skill.ownership.displayLabel.lowercased().contains(q)
+                if let indexed = searchIndexByID[skill.id] {
+                    return indexed.contains(q)
+                }
+                return skill.name.rawValue.lowercased().contains(q)
             }
         }
 
-        return result
+        filteredSkills = result
     }
 
-    var totalSkillCount: Int { skills.count }
-    var skillXCount: Int { skills.filter { $0.ownership.isSkillXManaged }.count }
-    var unmanagedCount: Int { skills.filter { $0.ownership.isUnmanagedLocal }.count }
-    var driftedCount: Int { skills.filter(\.isDrifted).count }
-    var healthIssuesCount: Int { skills.filter(\.hasHealthIssues).count }
-    var agentKitCount: Int { skills.filter { $0.ownership.isAgentKit }.count }
-    var otherExternalCount: Int { skills.filter { $0.isProtected && !$0.ownership.isAgentKit }.count }
-
     func effectiveRootIds(forAgentId agentId: String) -> Set<String> {
+        if let cached = effectiveRootIDsByAgent[agentId] {
+            return cached
+        }
         var ids: Set<String> = [agentId]
         if let target = settings.targets.first(where: { $0.id == agentId }) {
-            let enabledIds = Set(settings.targets.filter(\.isEnabled).map(\.id))
-            for inherited in target.inheritedRootIds where enabledIds.contains(inherited) {
+            for inherited in target.inheritedRootIds where enabledTargetIDs.contains(inherited) {
                 ids.insert(inherited)
             }
         }
@@ -244,40 +339,26 @@ final class AppStore {
     }
 
     func skillCount(forAgentId agentId: String) -> Int {
-        let ids = effectiveRootIds(forAgentId: agentId)
-        return skills.filter { skill in
-            skill.agentInstances.contains { ids.contains($0.agentId) && $0.mountState.isMounted }
-        }.count
+        agentSkillCounts[agentId] ?? 0
     }
 
     func inheritedSkillCount(forAgentId agentId: String) -> Int {
-        guard let target = settings.targets.first(where: { $0.id == agentId }),
-              !target.inheritedRootIds.isEmpty else {
-            return 0
-        }
-        let enabledIds = Set(settings.targets.filter(\.isEnabled).map(\.id))
-        let inheritedIds = Set(target.inheritedRootIds.filter { enabledIds.contains($0) })
-        return skills.filter { skill in
-            let hasDirect = skill.agentInstances.contains { $0.agentId == agentId && $0.mountState.isMounted }
-            let hasInherited = skill.agentInstances.contains { inheritedIds.contains($0.agentId) && $0.mountState.isMounted }
-            return !hasDirect && hasInherited
-        }.count
+        agentInheritedOnlyIDs[agentId]?.count ?? 0
     }
 
     /// Returns the inherited `SkillInstance` if `skill` is active in `target` via one of `target.inheritedRootIds`.
     func inheritedInstance(of skill: SkillRecord, for target: AgentTarget) -> SkillInstance? {
         guard !target.inheritedRootIds.isEmpty else { return nil }
-        let enabledIds = Set(settings.targets.filter(\.isEnabled).map(\.id))
-        let validInherited = target.inheritedRootIds.filter { enabledIds.contains($0) }
         return skill.agentInstances.first {
-            validInherited.contains($0.agentId) && $0.mountState.isMounted && !$0.mountState.isBroken
+            target.inheritedRootIds.contains($0.agentId)
+                && enabledTargetIDs.contains($0.agentId)
+                && $0.mountState.isMounted
+                && !$0.mountState.isBroken
         }
     }
 
     func isSkillInheritedOnly(_ skill: SkillRecord, forAgentId agentId: String) -> Bool {
-        guard let target = settings.targets.first(where: { $0.id == agentId }) else { return false }
-        let hasDirect = skill.agentInstances.contains { $0.agentId == agentId && $0.mountState.isMounted }
-        return !hasDirect && inheritedInstance(of: skill, for: target) != nil
+        agentInheritedOnlyIDs[agentId]?.contains(skill.id) ?? false
     }
 
     // MARK: - Startup & Watcher Lifecycle
@@ -290,6 +371,7 @@ final class AppStore {
         if let loadedSettings = try? store.loadSettings() {
             settings = loadedSettings
         }
+        recomputeDerivedCaches()
         if let loadedProfiles = try? store.loadProfiles() {
             profilesFile = loadedProfiles
         }
@@ -308,6 +390,12 @@ final class AppStore {
         activeScanTask?.cancel()
         isScanning = true
 
+        if !isGitAvailable {
+            Task {
+                self.isGitAvailable = await coordinator.gitService.isGitAvailable(forceRefresh: true)
+            }
+        }
+
         let targetsSnapshot = settings.targets
         let scannerRef = scanner
         let estimatorRef = tokenEstimator
@@ -323,11 +411,13 @@ final class AppStore {
                 self.agentTokenBreakdowns = budgets
                 self.lastScannedAt = scanResult.scannedAt
                 self.lastScanDurationMs = scanResult.durationMs
+                self.recomputeDerivedCaches()
+                self.recomputeFilteredSkills()
                 self.isScanning = false
 
                 // Keep selection valid or pick first filtered skill
                 if let currentID = self.selectedSkillID,
-                   !self.skills.contains(where: { $0.id == currentID }) {
+                   self.skillsByID[currentID] == nil {
                     self.selectedSkillID = self.filteredSkills.first?.id
                 } else if self.selectedSkillID == nil {
                     self.selectedSkillID = self.filteredSkills.first?.id
@@ -370,6 +460,8 @@ final class AppStore {
         do {
             try store.saveSettings(newSettings)
             settings = newSettings
+            recomputeDerivedCaches()
+            recomputeFilteredSkills()
             watcher.updateWatchedPaths(watchedURLs(), agentsDirectory: paths.agentsDirectory)
             rescan()
             showToast(title: "Settings saved", subtitle: "Updated watched agent directories")
@@ -753,15 +845,17 @@ final class AppStore {
     func loadHistory(for skillName: SkillName) async {
         isLoadingHistory = true
         defer { isLoadingHistory = false }
-        let available = await coordinator.gitService.isGitAvailable()
-        isGitAvailable = available
-        guard available else {
-            selectedSkillHistory = []
-            return
-        }
         do {
-            selectedSkillHistory = try await coordinator.gitService.listHistory(skillName: skillName)
+            let snapshots = try await coordinator.gitService.listHistory(skillName: skillName)
+            guard !Task.isCancelled else { return }
+            isGitAvailable = true
+            selectedSkillHistory = snapshots
+        } catch GitHistoryError.gitUnavailable {
+            guard !Task.isCancelled else { return }
+            isGitAvailable = false
+            selectedSkillHistory = []
         } catch {
+            guard !Task.isCancelled else { return }
             selectedSkillHistory = []
         }
     }

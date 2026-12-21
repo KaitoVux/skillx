@@ -206,7 +206,7 @@ struct ContextBudgetView: View {
     // MARK: - Clickable Health & Drift Checklist
 
     private var healthChecklistCard: some View {
-        let issues = store.skills.filter { $0.isDrifted || $0.hasHealthIssues }
+        let issues = store.actionableIssueSkills
         return VStack(alignment: .leading, spacing: 10) {
             Text("ACTIONABLE HEALTH & DRIFT CHECKLIST (\(issues.count))")
                 .font(.system(size: 11, weight: .semibold))
@@ -225,36 +225,12 @@ struct ContextBudgetView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(issues.enumerated()), id: \.element.id) { idx, skill in
-                        if idx > 0 { Divider() }
-                        Button {
+                        if idx > 0 { Divider().overlay(DesignTokens.borderSubtle) }
+                        ChecklistIssueRow(skill: skill) {
                             store.jumpToSkill(skill, tab: skill.isDrifted ? .diff : .overview)
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: skill.hasErrors ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundStyle(skill.hasErrors ? DesignTokens.statusError : DesignTokens.statusDrifted)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(skill.name.rawValue)
-                                            .font(.system(size: 13, weight: .medium))
-                                        OwnershipBadge(tier: skill.ownership)
-                                    }
-                                    Text(skill.healthFindings.first?.message ?? "Content diverged across mounted directories.")
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
@@ -262,7 +238,47 @@ struct ContextBudgetView: View {
                     RoundedRectangle(cornerRadius: 10)
                         .stroke(DesignTokens.borderSubtle, lineWidth: 1)
                 )
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
+        }
+    }
+}
+
+private struct ChecklistIssueRow: View {
+    let skill: SkillRecord
+    let action: () -> Void
+    @State private var isHovered: Bool = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: skill.hasErrors ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(skill.hasErrors ? DesignTokens.statusError : DesignTokens.statusDrifted)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(skill.name.rawValue)
+                            .font(.system(size: 13, weight: .medium))
+                        OwnershipBadge(tier: skill.ownership)
+                    }
+                    Text(skill.healthFindings.first?.message ?? "Content diverged across mounted directories.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11))
+                    .foregroundStyle(isHovered ? .secondary : .tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isHovered ? DesignTokens.surfaceHover : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
         }
     }
 }

@@ -47,7 +47,7 @@ struct SkillListView: View {
             .padding(.top, 10)
             .padding(.bottom, 8)
 
-            // Compact filter chips matching prototype `.filter-bar`
+            // Compact filter chips with full hit area & high-contrast active state
             HStack(spacing: 5) {
                 ForEach(ListFilterChip.allCases) { chip in
                     let isSelected = store.listFilterChip == chip
@@ -55,20 +55,18 @@ struct SkillListView: View {
                         store.listFilterChip = chip
                     } label: {
                         Text(chip.rawValue)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 26)
                             .background(
-                                isSelected ? DesignTokens.surfaceElevated : Color.clear,
+                                isSelected ? DesignTokens.accentPrimary : DesignTokens.surfaceInput,
                                 in: RoundedRectangle(cornerRadius: 6)
                             )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(isSelected ? DesignTokens.borderSubtle : Color.clear, lineWidth: 1)
-                            )
-                            .foregroundStyle(isSelected ? .primary : .secondary)
+                            .foregroundStyle(isSelected ? .white : .secondary)
+                            .contentShape(RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                 }
                 Spacer()
             }

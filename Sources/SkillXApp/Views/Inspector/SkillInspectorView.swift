@@ -44,26 +44,26 @@ struct SkillInspectorView: View {
         }
         .background(DesignTokens.surfaceWindow)
         .onChange(of: skill.id) { _, _ in
-            if skill.ownership.isAgentKit && store.selectedInspectorTab == .diff {
+            if skill.ownership.skipsDriftTracking && store.selectedInspectorTab == .diff {
                 store.selectedInspectorTab = .overview
             }
         }
         .onAppear {
-            if skill.ownership.isAgentKit && store.selectedInspectorTab == .diff {
+            if skill.ownership.skipsDriftTracking && store.selectedInspectorTab == .diff {
                 store.selectedInspectorTab = .overview
             }
         }
     }
 
     private var visibleTabs: [InspectorTab] {
-        if skill.ownership.isAgentKit {
+        if skill.ownership.skipsDriftTracking {
             return InspectorTab.allCases.filter { $0 != .diff }
         }
         return InspectorTab.allCases
     }
 
     private var effectiveInspectorTab: InspectorTab {
-        if skill.ownership.isAgentKit && store.selectedInspectorTab == .diff {
+        if skill.ownership.skipsDriftTracking && store.selectedInspectorTab == .diff {
             return .overview
         }
         return store.selectedInspectorTab
@@ -180,46 +180,28 @@ struct SkillInspectorView: View {
         }
     }
 
-    // MARK: - Compact Left-Aligned Segmented Tab Bar
+    // MARK: - Accessible High-Contrast Segmented Tab Bar
 
     private var segmentedTabBar: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(visibleTabs) { tab in
-                let isSelected = effectiveInspectorTab == tab
-                Button {
+                InspectorTabButton(
+                    tab: tab,
+                    isSelected: effectiveInspectorTab == tab,
+                    driftBadgeCount: (tab == .diff && skill.isDrifted) ? max(1, skill.differingSiblingFiles.count) : nil
+                ) {
                     store.selectedInspectorTab = tab
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(tab.rawValue)
-                            .font(.system(size: 12, weight: .medium))
-                        if tab == .diff && skill.isDrifted {
-                            Text("\(max(1, skill.differingSiblingFiles.count))")
-                                .font(.system(size: 10, weight: .semibold))
-                                .monospacedDigit()
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 1)
-                                .background(DesignTokens.statusDrifted.opacity(0.18), in: Capsule())
-                                .foregroundStyle(DesignTokens.statusDriftedText)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        isSelected ? DesignTokens.surfaceElevated : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 6)
-                    )
-                    .shadow(color: isSelected ? .black.opacity(0.22) : .clear, radius: 2, y: 1)
-                    .foregroundStyle(isSelected ? .primary : .secondary)
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(3)
-        .background(DesignTokens.surfaceInput, in: RoundedRectangle(cornerRadius: 8))
+        .padding(4)
+        .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 9))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(DesignTokens.borderSubtle, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(DesignTokens.borderStrong, lineWidth: 1)
         )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Inspector Tabs")
     }
 
     // MARK: - Banners (Two-line bold title + secondary subtitle matching prototype)
@@ -341,5 +323,62 @@ struct SkillInspectorView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
         .background(DesignTokens.statusError.opacity(0.15))
+    }
+}
+
+private struct InspectorTabButton: View {
+    let tab: InspectorTab
+    let isSelected: Bool
+    let driftBadgeCount: Int?
+    let action: () -> Void
+
+    @State private var isHovered: Bool = false
+
+    private var symbolName: String {
+        switch tab {
+        case .overview: return "square.grid.2x2"
+        case .diff: return "arrow.left.arrow.right"
+        case .files: return "folder"
+        case .history: return "clock.arrow.circlepath"
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbolName)
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                Text(tab.rawValue)
+                    .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                if let driftBadgeCount {
+                    Text("\(driftBadgeCount)")
+                        .font(.system(size: 10, weight: .bold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 5.5)
+                        .padding(.vertical, 1)
+                        .background(
+                            isSelected ? Color.white.opacity(0.24) : DesignTokens.statusDrifted.opacity(0.22),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(isSelected ? .white : DesignTokens.statusDriftedText)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 30)
+            .background(
+                isSelected
+                    ? DesignTokens.accentPrimary
+                    : (isHovered ? DesignTokens.surfaceHover : Color.clear),
+                in: RoundedRectangle(cornerRadius: 6.5)
+            )
+            .foregroundStyle(isSelected ? .white : (isHovered ? .primary : .secondary))
+            .contentShape(RoundedRectangle(cornerRadius: 6.5))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .accessibilityLabel(tab.rawValue)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 }

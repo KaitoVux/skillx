@@ -125,6 +125,7 @@ struct MenuBarPopoverView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                     .background(DesignTokens.statusDrifted.opacity(0.14), in: RoundedRectangle(cornerRadius: 7))
+                    .contentShape(RoundedRectangle(cornerRadius: 7))
                 }
                 .buttonStyle(.plain)
             }

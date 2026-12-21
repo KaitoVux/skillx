@@ -12,6 +12,8 @@ struct AgentIconView: View {
     private static let bundledIconIds: Set<String> = [
         "claude-code", "antigravity-cli", "gemini-config", "codex", "opencode", "cursor"
     ]
+    @MainActor private static var iconCache: [String: NSImage] = [:]
+    @MainActor private static var missingIconIds: Set<String> = []
 
     var body: some View {
         if Self.bundledIconIds.contains(agentId), let nsImage = Self.loadIcon(named: agentId) {
@@ -44,17 +46,27 @@ struct AgentIconView: View {
         }
     }
 
+    @MainActor
     private static func loadIcon(named name: String) -> NSImage? {
+        if let cached = iconCache[name] {
+            return cached
+        }
+        if missingIconIds.contains(name) {
+            return nil
+        }
         // 1. Standalone SkillX.app/Contents/Resources/AgentIcons/<name>.png
         if let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "AgentIcons"),
            let img = NSImage(contentsOf: url) {
+            iconCache[name] = img
             return img
         }
         // 2. SwiftPM resource bundle inside Contents/Resources or next to executable
         if let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "AgentIcons"),
            let img = NSImage(contentsOf: url) {
+            iconCache[name] = img
             return img
         }
+        missingIconIds.insert(name)
         return nil
     }
 }

@@ -9,11 +9,7 @@ struct MainWindowView: View {
             NavigationSplitView {
                 SidebarView(store: store)
             } content: {
-                if store.sidebarSelection == .contextBudget {
-                    SkillListView(store: store)
-                } else {
-                    SkillListView(store: store)
-                }
+                SkillListView(store: store)
             } detail: {
                 if store.sidebarSelection == .contextBudget {
                     ContextBudgetView(store: store)

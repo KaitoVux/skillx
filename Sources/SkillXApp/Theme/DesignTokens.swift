@@ -138,17 +138,13 @@ enum DesignTokens {
     // MARK: Formatters
 
     static func formatBytes(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowedUnits = [.useBytes, .useKB, .useMB]
-        return formatter.string(fromByteCount: bytes)
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
+    private static let enUSLocale = Locale(identifier: "en_US")
+
     static func formatTokens(_ count: Int) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.locale = Locale(identifier: "en_US")
-        return f.string(from: NSNumber(value: count)) ?? "\(count)"
+        count.formatted(.number.locale(enUSLocale))
     }
 
     static func bumpPatchVersion(_ current: String?) -> String {

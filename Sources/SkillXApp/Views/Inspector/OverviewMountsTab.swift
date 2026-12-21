@@ -392,6 +392,7 @@ struct OverviewMountsTab: View {
                         .foregroundStyle(.secondary)
                 } else {
                     MarkdownSafeText(markdown: bodyText, stripFrontmatter: false)
+                        .equatable()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -409,17 +410,24 @@ struct OverviewMountsTab: View {
 
 // MARK: - Upgraded Rich Safe Markdown Renderer (Fenced Code Blocks, Tables, Lists, https-only Links)
 
-struct MarkdownSafeText: View {
+struct MarkdownSafeText: View, Equatable {
     let markdown: String
     var stripFrontmatter: Bool = false
 
-    private enum Block: Identifiable {
-        case heading(id: Int, level: Int, text: String)
-        case paragraph(id: Int, text: String)
+    @State private var renderedBlocks: [RenderedBlock] = []
+    @State private var parsedKey: String = ""
+
+    nonisolated static func == (lhs: MarkdownSafeText, rhs: MarkdownSafeText) -> Bool {
+        lhs.markdown == rhs.markdown && lhs.stripFrontmatter == rhs.stripFrontmatter
+    }
+
+    private enum RenderedBlock: Identifiable, Sendable {
+        case heading(id: Int, level: Int, text: AttributedString)
+        case paragraph(id: Int, text: AttributedString)
         case codeBlock(id: Int, language: String, code: String)
-        case table(id: Int, headers: [String], rows: [[String]])
-        case listItem(id: Int, bullet: String, text: String)
-        case quote(id: Int, text: String)
+        case table(id: Int, headers: [AttributedString], rows: [[AttributedString]])
+        case listItem(id: Int, bullet: String, text: AttributedString)
+        case quote(id: Int, text: AttributedString)
         case divider(id: Int)
 
         var id: Int {
@@ -436,104 +444,130 @@ struct MarkdownSafeText: View {
         }
     }
 
+    private var currentKey: String {
+        "\(stripFrontmatter ? "1" : "0"):\(markdown.utf8.count):\(markdown.hashValue)"
+    }
+
     var body: some View {
-        let blocks = parseBlocks(from: cleanedMarkdown)
-        VStack(alignment: .leading, spacing: 9) {
-            ForEach(blocks) { block in
-                switch block {
-                case .heading(_, let level, let text):
-                    inlineMarkdown(text)
-                        .font(.system(size: level == 1 ? 16.5 : (level == 2 ? 14.5 : 13), weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .padding(.top, level == 1 ? 4 : 6)
+        let activeBlocks: [RenderedBlock] = {
+            if parsedKey == currentKey {
+                return renderedBlocks
+            }
+            // Fast synchronous path for short docs (< 1.5 KB) so tiny previews never flicker
+            if markdown.utf8.count < 1_500 {
+                return Self.buildRenderedBlocks(from: markdown, stripFrontmatter: stripFrontmatter)
+            }
+            return renderedBlocks
+        }()
 
-                case .paragraph(_, let text):
-                    inlineMarkdown(text)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(3.5)
-
-                case .codeBlock(_, let lang, let code):
-                    VStack(alignment: .leading, spacing: 0) {
-                        if !lang.isEmpty {
-                            Text(lang)
-                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.tertiary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                            Divider().overlay(DesignTokens.borderSubtle)
-                        }
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            Text(code)
-                                .font(.system(size: 11.5, design: .monospaced))
+        Group {
+            if activeBlocks.isEmpty && markdown.utf8.count >= 1_500 && parsedKey != currentKey {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Rendering Markdown…")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 8)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 9) {
+                    ForEach(activeBlocks) { block in
+                        switch block {
+                        case .heading(_, let level, let text):
+                            Text(text)
+                                .font(.system(size: level == 1 ? 16.5 : (level == 2 ? 14.5 : 13), weight: .semibold))
                                 .foregroundStyle(.primary)
-                                .textSelection(.enabled)
-                                .padding(10)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(DesignTokens.surfaceWindow, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderSubtle, lineWidth: 1))
+                                .padding(.top, level == 1 ? 4 : 6)
 
-                case .table(_, let headers, let rows):
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        VStack(spacing: 0) {
-                            HStack(spacing: 0) {
-                                ForEach(Array(headers.enumerated()), id: \.offset) { _, h in
-                                    inlineMarkdown(h)
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                        .foregroundStyle(.primary)
+                        case .paragraph(_, let text):
+                            Text(text)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.secondary)
+                                .lineSpacing(3.5)
+
+                        case .codeBlock(_, let lang, let code):
+                            VStack(alignment: .leading, spacing: 0) {
+                                if !lang.isEmpty {
+                                    Text(lang)
+                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(.tertiary)
                                         .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .frame(minWidth: 120, maxWidth: 260, alignment: .leading)
+                                        .padding(.vertical, 4)
+                                    Divider().overlay(DesignTokens.borderSubtle)
+                                }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    Text(code)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(.primary)
+                                        .textSelection(.enabled)
+                                        .padding(10)
                                 }
                             }
-                            .background(DesignTokens.surfaceElevated)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(DesignTokens.surfaceWindow, in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderSubtle, lineWidth: 1))
 
-                            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                                Divider().overlay(DesignTokens.borderSubtle)
-                                HStack(alignment: .top, spacing: 0) {
-                                    ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                        inlineMarkdown(cell)
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(.secondary)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .frame(minWidth: 120, maxWidth: 260, alignment: .leading)
+                        case .table(_, let headers, let rows):
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                VStack(spacing: 0) {
+                                    HStack(spacing: 0) {
+                                        ForEach(Array(headers.enumerated()), id: \.offset) { _, h in
+                                            Text(h)
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundStyle(.primary)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .frame(minWidth: 120, maxWidth: 260, alignment: .leading)
+                                        }
+                                    }
+                                    .background(DesignTokens.surfaceElevated)
+
+                                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                                        Divider().overlay(DesignTokens.borderSubtle)
+                                        HStack(alignment: .top, spacing: 0) {
+                                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                                Text(cell)
+                                                    .font(.system(size: 11.5))
+                                                    .foregroundStyle(.secondary)
+                                                    .padding(.horizontal, 10)
+                                                    .padding(.vertical, 6)
+                                                    .frame(minWidth: 120, maxWidth: 260, alignment: .leading)
+                                            }
+                                        }
                                     }
                                 }
+                                .background(DesignTokens.surfaceWindow, in: RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderSubtle, lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 7))
                             }
+
+                        case .listItem(_, let bullet, let text):
+                            HStack(alignment: .top, spacing: 7) {
+                                Text(bullet)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 14, alignment: .trailing)
+                                Text(text)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineSpacing(3)
+                            }
+
+                        case .quote(_, let text):
+                            HStack(spacing: 10) {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(DesignTokens.accentPrimary.opacity(0.6))
+                                    .frame(width: 3)
+                                Text(text)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 2)
+
+                        case .divider:
+                            Divider().overlay(DesignTokens.borderSubtle)
                         }
-                        .background(DesignTokens.surfaceWindow, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderSubtle, lineWidth: 1))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
                     }
-
-                case .listItem(_, let bullet, let text):
-                    HStack(alignment: .top, spacing: 7) {
-                        Text(bullet)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 14, alignment: .trailing)
-                        inlineMarkdown(text)
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(3)
-                    }
-
-                case .quote(_, let text):
-                    HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(DesignTokens.accentPrimary.opacity(0.6))
-                            .frame(width: 3)
-                        inlineMarkdown(text)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 2)
-
-                case .divider:
-                    Divider().overlay(DesignTokens.borderSubtle)
                 }
             }
         }
@@ -544,9 +578,26 @@ struct MarkdownSafeText: View {
             }
             return .systemAction
         })
+        .task(id: currentKey) {
+            let key = currentKey
+            guard parsedKey != key else { return }
+            let raw = markdown
+            let strip = stripFrontmatter
+            if raw.utf8.count < 1_500 {
+                renderedBlocks = Self.buildRenderedBlocks(from: raw, stripFrontmatter: strip)
+                parsedKey = key
+                return
+            }
+            let built = await Task.detached(priority: .userInitiated) {
+                Self.buildRenderedBlocks(from: raw, stripFrontmatter: strip)
+            }.value
+            guard !Task.isCancelled else { return }
+            renderedBlocks = built
+            parsedKey = key
+        }
     }
 
-    private var cleanedMarkdown: String {
+    private nonisolated static func cleanMarkdown(_ markdown: String, stripFrontmatter: Bool) -> String {
         let normalized = markdown.replacingOccurrences(of: "\r\n", with: "\n")
         guard stripFrontmatter, normalized.hasPrefix("---\n") else {
             return normalized
@@ -561,19 +612,20 @@ struct MarkdownSafeText: View {
         return normalized
     }
 
-    private func inlineMarkdown(_ text: String) -> Text {
+    private nonisolated static func parseInline(_ text: String) -> AttributedString {
         if let attr = try? AttributedString(
             markdown: text,
             options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         ) {
-            return Text(attr)
+            return attr
         }
-        return Text(text)
+        return AttributedString(text)
     }
 
-    private func parseBlocks(from source: String) -> [Block] {
+    private nonisolated static func buildRenderedBlocks(from markdown: String, stripFrontmatter: Bool) -> [RenderedBlock] {
+        let source = cleanMarkdown(markdown, stripFrontmatter: stripFrontmatter)
         let lines = source.components(separatedBy: "\n")
-        var blocks: [Block] = []
+        var blocks: [RenderedBlock] = []
         var i = 0
         var nextID = 0
 
@@ -608,13 +660,13 @@ struct MarkdownSafeText: View {
             if trimmed.hasPrefix("|"), i + 1 < lines.count,
                lines[i + 1].trimmingCharacters(in: .whitespaces).contains("|"),
                lines[i + 1].contains("-") {
-                let headers = splitTableRow(trimmed)
+                let headers = splitTableRow(trimmed).map(parseInline)
                 i += 2 // skip header + separator
-                var rows: [[String]] = []
+                var rows: [[AttributedString]] = []
                 while i < lines.count {
                     let rowTrim = lines[i].trimmingCharacters(in: .whitespaces)
                     guard rowTrim.hasPrefix("|") else { break }
-                    rows.append(splitTableRow(rowTrim))
+                    rows.append(splitTableRow(rowTrim).map(parseInline))
                     i += 1
                 }
                 blocks.append(.table(id: nextID, headers: headers, rows: rows))
@@ -624,15 +676,15 @@ struct MarkdownSafeText: View {
 
             // Headings
             if trimmed.hasPrefix("### ") {
-                blocks.append(.heading(id: nextID, level: 3, text: String(trimmed.dropFirst(4))))
+                blocks.append(.heading(id: nextID, level: 3, text: parseInline(String(trimmed.dropFirst(4)))))
                 nextID += 1; i += 1; continue
             }
             if trimmed.hasPrefix("## ") {
-                blocks.append(.heading(id: nextID, level: 2, text: String(trimmed.dropFirst(3))))
+                blocks.append(.heading(id: nextID, level: 2, text: parseInline(String(trimmed.dropFirst(3)))))
                 nextID += 1; i += 1; continue
             }
             if trimmed.hasPrefix("# ") {
-                blocks.append(.heading(id: nextID, level: 1, text: String(trimmed.dropFirst(2))))
+                blocks.append(.heading(id: nextID, level: 1, text: parseInline(String(trimmed.dropFirst(2)))))
                 nextID += 1; i += 1; continue
             }
 
@@ -644,13 +696,13 @@ struct MarkdownSafeText: View {
 
             // Blockquote
             if trimmed.hasPrefix("> ") {
-                blocks.append(.quote(id: nextID, text: String(trimmed.dropFirst(2))))
+                blocks.append(.quote(id: nextID, text: parseInline(String(trimmed.dropFirst(2)))))
                 nextID += 1; i += 1; continue
             }
 
             // Unordered list
             if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
-                blocks.append(.listItem(id: nextID, bullet: "•", text: String(trimmed.dropFirst(2))))
+                blocks.append(.listItem(id: nextID, bullet: "•", text: parseInline(String(trimmed.dropFirst(2)))))
                 nextID += 1; i += 1; continue
             }
 
@@ -662,7 +714,7 @@ struct MarkdownSafeText: View {
                trimmed[trimmed.index(after: dotIdx)] == " " {
                 let num = String(trimmed[..<dotIdx]) + "."
                 let body = String(trimmed[trimmed.index(dotIdx, offsetBy: 2)...])
-                blocks.append(.listItem(id: nextID, bullet: num, text: body))
+                blocks.append(.listItem(id: nextID, bullet: num, text: parseInline(body)))
                 nextID += 1; i += 1; continue
             }
 
@@ -684,14 +736,14 @@ struct MarkdownSafeText: View {
                 paraLines.append(nextTrim)
                 i += 1
             }
-            blocks.append(.paragraph(id: nextID, text: paraLines.joined(separator: " ")))
+            blocks.append(.paragraph(id: nextID, text: parseInline(paraLines.joined(separator: " "))))
             nextID += 1
         }
 
         return blocks
     }
 
-    private func splitTableRow(_ row: String) -> [String] {
+    private nonisolated static func splitTableRow(_ row: String) -> [String] {
         var trimmed = row.trimmingCharacters(in: .whitespaces)
         if trimmed.hasPrefix("|") { trimmed.removeFirst() }
         if trimmed.hasSuffix("|") { trimmed.removeLast() }

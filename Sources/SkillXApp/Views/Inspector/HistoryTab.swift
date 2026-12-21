@@ -11,6 +11,7 @@ struct HistoryTab: View {
     @State private var activeDiffSnapshot: SkillSnapshot?
     @State private var loadedDiff: SnapshotDiff?
     @State private var diffLoadError: String?
+    @State private var loadingDiffSnapshotID: String?
 
     var body: some View {
         Group {
@@ -24,24 +25,15 @@ struct HistoryTab: View {
                 managedHistoryView
             }
         }
-        .onAppear {
-            refreshState()
-        }
-        .onChange(of: skill.id) { _, _ in
-            refreshState()
+        .task(id: skill.id) {
+            versionInput = DesignTokens.bumpPatchVersion(skill.version)
+            noteInput = ""
+            if skill.ownership.isSkillXManaged {
+                await store.loadHistory(for: skill.name)
+            }
         }
         .sheet(item: $activeDiffSnapshot) { snap in
             snapshotDiffSheet(snapshot: snap)
-        }
-    }
-
-    private func refreshState() {
-        versionInput = DesignTokens.bumpPatchVersion(skill.version)
-        noteInput = ""
-        if skill.ownership.isSkillXManaged {
-            Task {
-                await store.loadHistory(for: skill.name)
-            }
         }
     }
 
@@ -163,8 +155,11 @@ struct HistoryTab: View {
             Spacer()
 
             if !snap.isCurrent {
-                Button("Diff") {
+                Button {
+                    guard loadingDiffSnapshotID == nil else { return }
+                    loadingDiffSnapshotID = snap.id
                     Task {
+                        defer { loadingDiffSnapshotID = nil }
                         do {
                             loadedDiff = try await store.coordinator.gitService.diffAgainstCurrent(
                                 skillName: skill.name,
@@ -177,9 +172,16 @@ struct HistoryTab: View {
                         }
                         activeDiffSnapshot = snap
                     }
+                } label: {
+                    if loadingDiffSnapshotID == snap.id {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("Diff")
+                    }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .disabled(loadingDiffSnapshotID != nil)
 
                 Button("Restore") {
                     Task {

@@ -13,6 +13,7 @@ struct DiffSyncTab: View {
     @State private var diffRows: [SideBySideDiffRow] = []
     @State private var isIdentical: Bool = false
     @State private var isLoadingDiff: Bool = false
+    @State private var instancesRevision: Int = 0
 
     private var leftInstance: SkillInstance? {
         instances.first { $0.id == leftInstanceID } ?? instances.first
@@ -31,7 +32,7 @@ struct DiffSyncTab: View {
     }
 
     private var diffTaskKey: String {
-        "\(skill.id)|\(leftInstanceID)|\(rightInstanceID)|\(selectedRelativeFile)"
+        "\(skill.id)|\(instancesRevision)|\(leftInstanceID)|\(rightInstanceID)|\(selectedRelativeFile)"
     }
 
     var body: some View {
@@ -79,11 +80,26 @@ struct DiffSyncTab: View {
     private func loadComparableInstances() async {
         let skillCopy = skill
         let built: [SkillInstance] = await Task.detached(priority: .userInitiated) {
-            let analyzer = DriftAnalyzer()
             var list: [SkillInstance] = []
+            let validAgents = skillCopy.agentInstances.filter { !$0.mountState.isBroken && $0.mountState.isMounted }
             if let libPath = skillCopy.libraryPath {
-                let manifest = analyzer.computeDirectoryManifest(at: libPath)
-                let skillMDHash = analyzer.sha256ForFile(at: libPath.appendingPathComponent("SKILL.md"))
+                let canonLib = RootPathValidator.canonicalize(libPath).path
+                // Reuse already-scanned symlink hashes pointing to the canonical library copy when available
+                let existingLibMatch = validAgents.first { inst in
+                    guard let resolved = inst.resolvedPath else { return false }
+                    return RootPathValidator.canonicalize(resolved).path == canonLib
+                }
+                let skillMDHash: String?
+                let treeHash: String?
+                if let match = existingLibMatch, match.treeHash != nil {
+                    skillMDHash = match.skillMDHash
+                    treeHash = match.treeHash
+                } else {
+                    let analyzer = DriftAnalyzer()
+                    let manifest = analyzer.computeDirectoryManifest(at: libPath)
+                    skillMDHash = analyzer.sha256ForFile(at: libPath.appendingPathComponent("SKILL.md"))
+                    treeHash = manifest.treeHash
+                }
                 list.append(SkillInstance(
                     agentId: SkillRecord.libraryAgentId,
                     agentDisplayName: "SkillX Library",
@@ -92,15 +108,16 @@ struct DiffSyncTab: View {
                     mountState: .copy,
                     ownership: .skillXLibrary,
                     skillMDHash: skillMDHash,
-                    treeHash: manifest.treeHash,
+                    treeHash: treeHash,
                     modifiedAt: nil,
                     diskBytes: skillCopy.totalDiskBytes
                 ))
             }
-            list.append(contentsOf: skillCopy.agentInstances.filter { !$0.mountState.isBroken && $0.mountState.isMounted })
+            list.append(contentsOf: validAgents)
             return list
         }.value
 
+        guard !Task.isCancelled else { return }
         instances = built
 
         // Auto-select two instances whose hashes ACTUALLY differ when drifted!
@@ -116,7 +133,7 @@ struct DiffSyncTab: View {
             rightInstanceID = ""
         }
         selectedRelativeFile = skill.differingSiblingFiles.first ?? "SKILL.md"
-        await recomputeDiffAsync()
+        instancesRevision &+= 1
     }
 
     private func recomputeDiffAsync() async {
@@ -301,8 +318,10 @@ struct DiffSyncTab: View {
                                 .stroke(isSelected ? DesignTokens.selectedBorder : DesignTokens.borderSubtle, lineWidth: 1)
                         )
                         .foregroundStyle(isSelected ? .primary : .secondary)
+                        .contentShape(RoundedRectangle(cornerRadius: 5))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                 }
             }
             .padding(.horizontal, 14)
