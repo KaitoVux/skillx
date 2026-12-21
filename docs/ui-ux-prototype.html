@@ -1,0 +1,2689 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkillX — macOS SwiftUI Interactive UI/UX Prototype</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Dark Mode (Default) */
+    --canvas-bg: radial-gradient(circle at 20% 15%, #1d2438 0%, #0d1017 55%, #090b10 100%);
+    --win-bg: #16181d;
+    --sidebar-bg: rgba(26, 29, 36, 0.92);
+    --list-bg: #191c23;
+    --card-bg: #1e222b;
+    --elevated-bg: #252a36;
+    --input-bg: rgba(255, 255, 255, 0.06);
+    --hover-bg: rgba(255, 255, 255, 0.055);
+    --selected-bg: rgba(59, 130, 246, 0.22);
+    --selected-border: rgba(96, 165, 250, 0.45);
+    --border-subtle: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --win-shadow: 0 32px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.12);
+
+    --text-primary: #f3f5f9;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --green-text: #4ade80;
+
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --amber-text: #fbbf24;
+
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.15);
+    --red-text: #f87171;
+
+    --indigo: #818cf8;
+    --indigo-soft: rgba(129, 140, 248, 0.14);
+    --indigo-border: rgba(129, 140, 248, 0.30);
+
+    --slate-soft: rgba(148, 163, 184, 0.14);
+    --slate-text: #cbd5e1;
+
+    --diff-add-bg: rgba(34, 197, 94, 0.13);
+    --diff-del-bg: rgba(239, 68, 68, 0.15);
+    --scrim: rgba(0, 0, 0, 0.56);
+  }
+
+  html[data-theme="light"] {
+    --canvas-bg: radial-gradient(circle at 20% 15%, #dce6f7 0%, #e5e9f2 55%, #d6dde9 100%);
+    --win-bg: #ffffff;
+    --sidebar-bg: rgba(244, 245, 248, 0.94);
+    --list-bg: #fafafa;
+    --card-bg: #f8fafc;
+    --elevated-bg: #ffffff;
+    --input-bg: rgba(15, 23, 42, 0.055);
+    --hover-bg: rgba(15, 23, 42, 0.045);
+    --selected-bg: rgba(37, 99, 235, 0.12);
+    --selected-border: rgba(37, 99, 235, 0.35);
+    --border-subtle: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --win-shadow: 0 28px 70px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.12);
+
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-tertiary: #64748b;
+
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.11);
+
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.11);
+    --green-text: #15803d;
+
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.11);
+    --amber-text: #b45309;
+
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.10);
+    --red-text: #b91c1c;
+
+    --indigo: #4f46e5;
+    --indigo-soft: rgba(79, 70, 229, 0.09);
+    --indigo-border: rgba(79, 70, 229, 0.25);
+
+    --slate-soft: rgba(100, 116, 139, 0.11);
+    --slate-text: #475569;
+
+    --diff-add-bg: rgba(22, 163, 74, 0.11);
+    --diff-del-bg: rgba(220, 38, 38, 0.10);
+    --scrim: rgba(15, 23, 42, 0.36);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font-ui);
+    background: var(--canvas-bg);
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 20px 24px;
+    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Prototype Review Strip (above the macOS window) */
+  .review-bar {
+    width: 100%;
+    max-width: 1260px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-subtle);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  }
+
+  .review-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .review-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    letter-spacing: 0.02em;
+  }
+
+  .review-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .preset-btn {
+    appearance: none;
+    border: 1px solid var(--border-subtle);
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  .preset-btn:hover { background: var(--hover-bg); color: var(--text-primary); border-color: var(--border-strong); }
+  .preset-btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--selected-border); }
+
+  /* macOS Window Frame */
+  .mac-stage {
+    position: relative;
+    width: 100%;
+    max-width: 1260px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mac-window {
+    width: 100%;
+    height: min(790px, calc(100vh - 96px));
+    min-height: 620px;
+    background: var(--win-bg);
+    border-radius: 13px;
+    box-shadow: var(--win-shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Unified macOS Titlebar / Toolbar */
+  .mac-toolbar {
+    height: 46px;
+    display: grid;
+    grid-template-columns: 228px 306px 1fr;
+    align-items: center;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--sidebar-bg);
+    backdrop-filter: blur(20px);
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 14px;
+    height: 100%;
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .traffic-lights {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .tl { width: 12px; height: 12px; border-radius: 50%; }
+  .tl-red { background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.2); }
+  .tl-yel { background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.2); }
+  .tl-grn { background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.2); }
+
+  .app-wordmark {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .toolbar-mid {
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    height: 100%;
+    background: var(--list-bg);
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  .search-box {
+    position: relative;
+    width: 100%;
+    display: flex;
+    align-items: center;
+  }
+  .search-box svg {
+    position: absolute;
+    left: 9px;
+    color: var(--text-tertiary);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    height: 28px;
+    padding: 0 38px 0 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+  .search-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .search-input::placeholder { color: var(--text-tertiary); }
+  .kbd-hint {
+    position: absolute;
+    right: 7px;
+    font-size: 10px;
+    color: var(--text-tertiary);
+    background: var(--hover-bg);
+    border: 1px solid var(--border-subtle);
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-family: var(--font-ui);
+  }
+
+  .toolbar-right {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    height: 100%;
+    background: var(--win-bg);
+  }
+
+  .toolbar-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .toolbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .profile-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .profile-select select {
+    appearance: none;
+    background: transparent;
+    border: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    padding-right: 4px;
+  }
+
+  .icon-btn {
+    appearance: none;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: transparent;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
+  }
+  .icon-btn:hover { background: var(--hover-bg); color: var(--text-primary); }
+
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--green-text);
+    background: var(--green-soft);
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+
+  /* 3-Column NavigationSplitView */
+  .split-view {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 228px 306px 1fr;
+    min-height: 0;
+  }
+
+  /* Column 1: Sidebar */
+  .sidebar {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border-subtle);
+    padding: 10px 8px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    user-select: none;
+  }
+
+  .nav-group-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+    padding: 0 10px 4px;
+  }
+
+  .nav-item {
+    width: 100%;
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .nav-item:hover { background: var(--hover-bg); color: var(--text-primary); }
+  .nav-item.active {
+    background: var(--selected-bg);
+    color: var(--text-primary);
+  }
+  .nav-item-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .nav-item-left span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-badge {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 6px;
+    border-radius: 999px;
+    color: var(--text-tertiary);
+    background: var(--hover-bg);
+    flex-shrink: 0;
+  }
+  .nav-badge.amber { background: var(--amber-soft); color: var(--amber-text); }
+  .nav-badge.red { background: var(--red-soft); color: var(--red-text); }
+  .nav-badge.indigo { background: var(--indigo-soft); color: var(--indigo); }
+  .nav-badge.green { background: var(--green-soft); color: var(--green-text); }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding: 10px 10px 4px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 11px;
+    color: var(--text-tertiary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Column 2: Skill List */
+  .list-col {
+    background: var(--list-bg);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .chip {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .chip:hover { background: var(--hover-bg); color: var(--text-primary); }
+  .chip.active { background: var(--elevated-bg); color: var(--text-primary); border-color: var(--border-subtle); }
+
+  .skill-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .skill-row {
+    width: 100%;
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 8px;
+    padding: 9px 10px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  .skill-row:hover { background: var(--hover-bg); }
+  .skill-row.active {
+    background: var(--selected-bg);
+    border-color: var(--selected-border);
+  }
+
+  .row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .row-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-synced { background: var(--green); }
+  .dot-drifted { background: var(--amber); }
+  .dot-error { background: var(--red); }
+  .dot-locked { background: var(--indigo); }
+  .dot-local { background: var(--text-tertiary); }
+
+  .row-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .owner-pill {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1.5px 6px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    letter-spacing: 0.01em;
+  }
+  .owner-ak { background: var(--indigo-soft); color: var(--indigo); border: 1px solid var(--indigo-border); }
+  .owner-sx { background: var(--green-soft); color: var(--green-text); }
+  .owner-cli { background: var(--slate-soft); color: var(--slate-text); }
+  .owner-local { background: var(--hover-bg); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+
+  .row-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-left: 14px;
+  }
+  .row-desc {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-meta {
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .list-footer {
+    padding: 7px 12px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: 11px;
+    color: var(--text-tertiary);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* Column 3: Inspector Detail */
+  .detail-col {
+    background: var(--win-bg);
+    overflow-y: auto;
+    padding: 20px 24px 28px;
+    min-height: 0;
+  }
+
+  .detail-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+
+  .detail-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .detail-title {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+  .detail-subtitle {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    max-width: 62ch;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .btn {
+    appearance: none;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background 150ms ease, opacity 150ms ease, border-color 150ms ease;
+  }
+  .btn-primary {
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: #ffffff;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-secondary {
+    border: 1px solid var(--border-strong);
+    background: var(--elevated-bg);
+    color: var(--text-primary);
+  }
+  .btn-secondary:hover { background: var(--hover-bg); }
+  .btn-danger {
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    background: var(--red-soft);
+    color: var(--red-text);
+  }
+  .btn-danger:hover { background: rgba(239, 68, 68, 0.24); }
+  .btn-danger-solid {
+    border: 1px solid transparent;
+    background: var(--red);
+    color: #ffffff;
+  }
+  .btn-danger-solid:hover { opacity: 0.9; }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .history-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .history-row:last-child { border-bottom: none; }
+  .snap-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--elevated-bg);
+    flex-wrap: wrap;
+  }
+  .snap-input {
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    outline: none;
+  }
+  .snap-input:focus { border-color: var(--accent); }
+
+  /* Guard / Alert Banners */
+  .banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    margin-bottom: 16px;
+    font-size: 12px;
+  }
+  .banner-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .banner-ak {
+    background: var(--indigo-soft);
+    border: 1px solid var(--indigo-border);
+    color: var(--text-primary);
+  }
+  .banner-ak svg { color: var(--indigo); flex-shrink: 0; margin-top: 1px; }
+
+  .banner-drift {
+    background: var(--amber-soft);
+    border: 1px solid rgba(245, 158, 11, 0.32);
+    color: var(--text-primary);
+  }
+  .banner-drift svg { color: var(--amber); flex-shrink: 0; margin-top: 1px; }
+
+  .banner-error {
+    background: var(--red-soft);
+    border: 1px solid rgba(239, 68, 68, 0.32);
+    color: var(--text-primary);
+  }
+  .banner-error svg { color: var(--red); flex-shrink: 0; margin-top: 1px; }
+
+  .banner-cli {
+    background: var(--slate-soft);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+  }
+  .banner-cli svg { color: var(--slate-text); flex-shrink: 0; margin-top: 1px; }
+
+  .banner-strong { font-weight: 600; display: block; margin-bottom: 2px; }
+  .banner-sub { color: var(--text-secondary); font-size: 11.5px; }
+
+  /* Segmented Control (macOS style) */
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--input-bg);
+    border: 1px solid var(--border-subtle);
+    margin-bottom: 16px;
+    gap: 2px;
+  }
+  .seg-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 150ms ease, color 150ms ease;
+  }
+  .seg-btn.active {
+    background: var(--elevated-bg);
+    color: var(--text-primary);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  }
+
+  /* Cards */
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .card-head {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+  }
+
+  /* Agent Matrix Table */
+  .matrix-row {
+    display: grid;
+    grid-template-columns: 140px 1fr 112px 52px;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12.5px;
+  }
+  .matrix-row:last-child { border-bottom: none; }
+  .matrix-agent { font-weight: 500; color: var(--text-primary); display: flex; align-items: center; gap: 7px; }
+  .matrix-path {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .state-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 5px;
+    width: fit-content;
+  }
+  .st-sym { background: var(--green-soft); color: var(--green-text); }
+  .st-copy { background: var(--amber-soft); color: var(--amber-text); }
+  .st-ak { background: var(--indigo-soft); color: var(--indigo); }
+  .st-broken { background: var(--red-soft); color: var(--red-text); }
+  .st-none { color: var(--text-tertiary); }
+
+  /* macOS Native Toggle Switch */
+  .mac-switch {
+    position: relative;
+    width: 34px;
+    height: 19px;
+    border-radius: 999px;
+    border: none;
+    background: var(--border-strong);
+    cursor: pointer;
+    transition: background 180ms ease;
+    justify-self: end;
+  }
+  .mac-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transition: transform 180ms ease;
+  }
+  .mac-switch.on { background: var(--accent); }
+  .mac-switch.on::after { transform: translateX(15px); }
+  .mac-switch:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  .lock-cell {
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--indigo);
+    font-size: 11px;
+  }
+
+  /* Metrics Strip */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .metric-cell {
+    padding: 12px 14px;
+    border-right: 1px solid var(--border-subtle);
+  }
+  .metric-cell:last-child { border-right: none; }
+  .metric-label { font-size: 11px; color: var(--text-tertiary); margin-bottom: 3px; }
+  .metric-value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+  .kv-grid {
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    row-gap: 7px;
+    column-gap: 12px;
+    font-size: 12px;
+  }
+  .kv-key { color: var(--text-tertiary); font-family: var(--font-mono); font-size: 11px; }
+  .kv-val { color: var(--text-primary); word-break: break-word; }
+
+  .md-preview {
+    padding: 14px 16px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    max-width: 72ch;
+  }
+  .md-preview h3 { font-size: 14px; color: var(--text-primary); margin-bottom: 8px; }
+  .md-preview ul { padding-left: 18px; margin: 6px 0; }
+  .md-preview code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: var(--input-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--text-primary);
+  }
+
+  /* Side-by-side Diff */
+  .diff-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--elevated-bg);
+    flex-wrap: wrap;
+  }
+  .diff-col-head {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--border-subtle);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+  .diff-col-head > div {
+    padding: 7px 12px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .diff-col-head > div:first-child { border-right: 1px solid var(--border-subtle); }
+
+  .diff-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+  .diff-pane { overflow-x: auto; }
+  .diff-pane:first-child { border-right: 1px solid var(--border-subtle); }
+  .diff-line {
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    padding: 1px 10px 1px 0;
+    white-space: pre;
+  }
+  .diff-ln {
+    text-align: right;
+    padding-right: 8px;
+    color: var(--text-tertiary);
+    user-select: none;
+  }
+  .diff-del { background: var(--diff-del-bg); color: var(--text-primary); }
+  .diff-add { background: var(--diff-add-bg); color: var(--text-primary); }
+
+  /* Files split browser + inline preview */
+  .files-split {
+    display: grid;
+    grid-template-columns: 236px 1fr;
+    min-height: 350px;
+  }
+  .files-tree {
+    border-right: 1px solid var(--border-subtle);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--list-bg);
+    overflow-y: auto;
+    user-select: none;
+  }
+  .tree-folder-row {
+    width: 100%;
+    appearance: none;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+    text-align: left;
+    transition: background 120ms ease;
+  }
+  .tree-folder-row:hover { background: var(--hover-bg); }
+  .tree-chevron {
+    width: 12px;
+    height: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-tertiary);
+    transition: transform 140ms ease;
+    flex-shrink: 0;
+  }
+  .tree-chevron.open { transform: rotate(90deg); }
+  .file-row {
+    width: 100%;
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    text-align: left;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .file-row:hover { background: var(--hover-bg); color: var(--text-primary); }
+  .file-row.active {
+    background: var(--selected-bg);
+    border-color: var(--selected-border);
+    color: var(--text-primary);
+  }
+  .file-preview-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--win-bg);
+  }
+  .file-preview-bar {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--elevated-bg);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .code-viewer {
+    padding: 10px 0;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.6;
+    overflow: auto;
+    max-height: 360px;
+    color: var(--text-primary);
+  }
+  .code-line {
+    display: grid;
+    grid-template-columns: 38px 1fr;
+    padding: 0 12px 0 0;
+    white-space: pre;
+  }
+  .code-ln {
+    text-align: right;
+    padding-right: 10px;
+    color: var(--text-tertiary);
+    user-select: none;
+  }
+  .script-tag {
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--amber-soft);
+    color: var(--amber-text);
+  }
+
+  /* Context Budget Dashboard */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .kpi-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .kpi-num { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+  .budget-row {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .budget-row:last-child { border-bottom: none; }
+  .budget-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12.5px;
+    margin-bottom: 7px;
+  }
+  .stacked-bar {
+    height: 10px;
+    border-radius: 999px;
+    background: var(--input-bg);
+    overflow: hidden;
+    display: flex;
+    gap: 1px;
+  }
+  .seg-ak { background: var(--indigo); }
+  .seg-sx { background: var(--green); }
+  .seg-local { background: var(--amber); }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    padding: 10px 14px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 9px; height: 9px; border-radius: 3px; }
+
+  /* Modal Sheet (Safe Adopt Dry-Run) */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    backdrop-filter: blur(4px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 40;
+    padding: 24px;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet {
+    width: 100%;
+    max-width: 560px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+    animation: sheetIn 180ms ease-out;
+  }
+  @keyframes sheetIn {
+    from { opacity: 0; transform: translateY(-8px) scale(0.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .sheet-head {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sheet-title { font-size: 15px; font-weight: 600; }
+  .sheet-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
+  .sheet-foot {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    background: var(--card-bg);
+  }
+
+  .plan-log {
+    background: var(--win-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+  }
+  .op-tag {
+    display: inline-block;
+    width: 62px;
+    font-weight: 600;
+  }
+  .op-copy { color: var(--accent); }
+  .op-bak { color: var(--amber-text); }
+  .op-sym { color: var(--green-text); }
+  .op-skip { color: var(--indigo); }
+
+  .check-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border-subtle);
+    background: var(--card-bg);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  /* MenuBarExtra Popover Preview */
+  .menubar-popover {
+    position: absolute;
+    top: 48px;
+    right: 16px;
+    width: 304px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    z-index: 35;
+    display: none;
+    overflow: hidden;
+    animation: sheetIn 150ms ease-out;
+  }
+  .menubar-popover.open { display: block; }
+  .mb-head {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .mb-section {
+    padding: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .mb-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-tertiary);
+    padding: 2px 8px 5px;
+  }
+  .mb-row {
+    width: 100%;
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .mb-row:hover { background: var(--hover-bg); }
+  .mb-foot {
+    padding: 8px 12px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    bottom: 18px;
+    right: 20px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 180ms ease;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Prototype Review Controls -->
+  <div class="review-bar">
+    <div class="review-title">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>SkillX — Interactive macOS SwiftUI Prototype</span>
+      <span class="review-tag">Design Review v1</span>
+    </div>
+    <div class="review-actions">
+      <button class="preset-btn" onclick="jumpPreset('drifted')">1. Drifted + Diff</button>
+      <button class="preset-btn" onclick="jumpPreset('ak')">2. AgentKit (ak) Lock</button>
+      <button class="preset-btn" onclick="jumpPreset('managed')">3. SkillX Matrix</button>
+      <button class="preset-btn" onclick="jumpPreset('budget')">4. Context Budget</button>
+      <button class="preset-btn" onclick="toggleMenuBar()" id="mbToggleBtn">5. MenuBarExtra</button>
+      <button class="preset-btn" onclick="toggleTheme()" id="themeBtn">Switch to Light</button>
+    </div>
+  </div>
+
+  <!-- macOS App Stage -->
+  <div class="mac-stage">
+    <div class="mac-window" role="application" aria-label="SkillX macOS Application">
+
+      <!-- Unified macOS Toolbar -->
+      <header class="mac-toolbar">
+        <div class="toolbar-left">
+          <div class="traffic-lights" aria-hidden="true">
+            <span class="tl tl-red"></span>
+            <span class="tl tl-yel"></span>
+            <span class="tl tl-grn"></span>
+          </div>
+          <div class="app-wordmark">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+            <span>SkillX</span>
+          </div>
+        </div>
+
+        <div class="toolbar-mid">
+          <div class="search-box">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="searchInput" class="search-input" type="text" placeholder="Search skills…" aria-label="Search skills" />
+            <span class="kbd-hint">⌘F</span>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <div class="toolbar-breadcrumb" id="toolbarStatus">
+            <span>All Skills</span>
+          </div>
+          <div class="toolbar-controls">
+            <label class="profile-select" title="Active SkillX Profile (AgentKit skills untouched)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <select id="profileSelect" aria-label="Active Profile">
+                <option value="Default">Profile: Default</option>
+                <option value="Frontend Focus">Profile: Frontend Focus</option>
+                <option value="Minimal">Profile: Minimal</option>
+              </select>
+            </label>
+            <span class="live-pill" title="Watching 7 agent directories via FSEvents">
+              <span class="live-dot"></span> FSEvents Live
+            </span>
+            <button class="icon-btn" onclick="simulateRescan()" title="Rescan all directories (⌘R)">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 3-Column NavigationSplitView -->
+      <div class="split-view">
+        <!-- Column 1: Sidebar -->
+        <aside class="sidebar" id="sidebar"></aside>
+
+        <!-- Column 2: Skill List -->
+        <section class="list-col" aria-label="Skills List">
+          <div class="filter-bar" id="filterBar">
+            <button class="chip active" data-chip="all">All</button>
+            <button class="chip" data-chip="drifted">Drifted</button>
+            <button class="chip" data-chip="managed">SkillX</button>
+            <button class="chip" data-chip="locked">Locked</button>
+          </div>
+          <div class="skill-list" id="skillList" role="listbox"></div>
+          <div class="list-footer" id="listFooter"></div>
+        </section>
+
+        <!-- Column 3: Detail / Dashboard -->
+        <main class="detail-col" id="detailCol"></main>
+      </div>
+
+      <!-- MenuBarExtra Popover Preview -->
+      <div class="menubar-popover" id="menuBarPopover" role="dialog" aria-label="SkillX Menu Bar Popover"></div>
+
+      <!-- Safe Adopt Dry-Run Sheet -->
+      <div class="sheet-backdrop" id="adoptSheetBackdrop" role="dialog" aria-modal="true" aria-label="Safe Adopt Preview">
+        <div class="sheet" id="adoptSheet"></div>
+      </div>
+
+      <!-- Toast -->
+      <div class="toast" id="toast" role="status"></div>
+    </div>
+  </div>
+
+<script>
+const AGENTS = [
+  { id: 'claude', name: 'Claude Code', path: '~/.claude/skills', baseAkCount: 105, baseAkTokens: 11240 },
+  { id: 'agents', name: 'Agents Shared', path: '~/.agents/skills', baseAkCount: 104, baseAkTokens: 11120 },
+  { id: 'antigravity', name: 'Antigravity', path: '~/.gemini/antigravity-cli/skills', baseAkCount: 105, baseAkTokens: 11240 },
+  { id: 'codex', name: 'Codex', path: '~/.codex/skills', baseAkCount: 0, baseAkTokens: 0 },
+  { id: 'opencode', name: 'OpenCode', path: '~/.config/opencode/skills', baseAkCount: 0, baseAkTokens: 0 },
+];
+
+const PROFILES = {
+  'Default': { claude: ['clockify', '3dviz-pro-max', 'doc'], agents: ['clockify', '3dviz-pro-max', 'doc'], antigravity: ['clockify', '3dviz-pro-max'], codex: ['clockify', 'doc'], opencode: ['doc'] },
+  'Frontend Focus': { claude: ['3dviz-pro-max'], agents: ['3dviz-pro-max'], antigravity: ['3dviz-pro-max'], codex: [], opencode: [] },
+  'Minimal': { claude: ['clockify'], agents: [], antigravity: [], codex: ['clockify'], opencode: [] }
+};
+
+let state = {
+  nav: 'all', // all | managed | unmanaged | drifted | issues | ak | cli | budget | agent:<id>
+  chip: 'all',
+  search: '',
+  selectedId: 'plannotator-review',
+  detailTab: 'overview', // overview | diff | files
+  selectedFile: null,
+  fileMode: 'rendered', // rendered | raw
+  collapsedDirs: {},
+  profile: 'Default',
+  skills: [
+    {
+      id: 'plannotator-review',
+      name: 'plannotator-review',
+      description: 'Open Plannotator browser-based code review UI for the current worktree or a PR URL, then act on feedback.',
+      owner: 'unmanaged', // skillx | unmanaged | ak | cli
+      drifted: true,
+      health: 'ok',
+      tokens: 92,
+      license: 'MIT',
+      version: '1.4.0',
+      mounts: {
+        claude: { state: 'copy', hash: '9c18fa21', updated: 'Dec 16, 14:22' },
+        agents: { state: 'copy', hash: '4b70e109', updated: 'Nov 28, 09:10' },
+        antigravity: { state: 'none' },
+        codex: { state: 'none' },
+        opencode: { state: 'none' },
+      },
+      diffLeft: {
+        label: '~/.claude/skills/plannotator-review',
+        hash: '9c18fa21',
+        lines: [
+          { n: 1, t: 'ctx', s: '---' },
+          { n: 2, t: 'ctx', s: 'name: plannotator-review' },
+          { n: 3, t: 'del', s: 'description: Open Plannotator code review UI for worktree.' },
+          { n: 4, t: 'ctx', s: '---' },
+          { n: 5, t: 'ctx', s: '# Code Review Flow' },
+          { n: 6, t: 'del', s: '1. Run `plannotator review` in current repo.' },
+          { n: 7, t: 'ctx', s: '2. Wait for user annotations and apply fixes.' }
+        ]
+      },
+      diffRight: {
+        label: '~/.agents/skills/plannotator-review',
+        hash: '4b70e109',
+        lines: [
+          { n: 1, t: 'ctx', s: '---' },
+          { n: 2, t: 'ctx', s: 'name: plannotator-review' },
+          { n: 3, t: 'add', s: 'description: Open Plannotator browser-based code review UI for worktree or PR URL.' },
+          { n: 4, t: 'ctx', s: '---' },
+          { n: 5, t: 'ctx', s: '# Code Review Flow' },
+          { n: 6, t: 'add', s: '1. Run `plannotator review --pr <url>` or local diff.' },
+          { n: 7, t: 'ctx', s: '2. Wait for user annotations and apply fixes.' }
+        ]
+      },
+      body: '<h3>Code Review Flow</h3><p>Launch the interactive browser annotation UI for local worktree diffs or GitHub PR URLs.</p><ul><li>Check git status before launching <code>plannotator review</code>.</li><li>Return structured feedback items and apply accepted revisions cleanly.</li></ul>',
+      files: [
+        { path: 'SKILL.md', size: '2.1 KB' },
+        { path: 'references/pr-mode.md', size: '1.4 KB' }
+      ]
+    },
+    {
+      id: 'ak-brainstorm',
+      name: 'ak-brainstorm',
+      description: 'Turn unclear intent into an accepted outcome and compare viable approaches before delivery.',
+      owner: 'ak',
+      akIdentity: '@agentkit/brainstorm',
+      akKit: 'kit:engineer (v0.2.0)',
+      drifted: false,
+      health: 'ok',
+      tokens: 118,
+      license: 'AgentKit',
+      version: '0.2.0',
+      mounts: {
+        claude: { state: 'ak-copy', hash: '6838398a', updated: 'Dec 15, 10:32' },
+        agents: { state: 'ak-copy', hash: '6838398a', updated: 'Dec 15, 10:32' },
+        antigravity: { state: 'ak-copy', hash: '6838398a', updated: 'Dec 15, 10:32' },
+        codex: { state: 'none' },
+        opencode: { state: 'none' },
+      },
+      body: '<h3>Brainstorm Contract</h3><p>Captures Outcome, Constraints, Non-goals, Acceptance Criteria, Trade-offs, and Unverified claims before planning or implementation.</p><ul><li>Owned by <code>~/.agentkit/state/skill-lock.json</code>.</li><li>Projected via <code>agentkit.skill-receipt/v1</code> (copy mode).</li></ul>',
+      files: [
+        { path: 'SKILL.md', size: '4.6 KB' },
+        { path: 'references/interview-mode.md', size: '2.8 KB' },
+        { path: 'references/html-output-mode.md', size: '3.2 KB' }
+      ]
+    },
+    {
+      id: 'clockify',
+      name: 'clockify',
+      description: 'Track Clockify time logs for Jira Story & Bug issues, sync worklogs, and generate weekly summaries.',
+      owner: 'skillx',
+      drifted: false,
+      health: 'ok',
+      tokens: 84,
+      license: 'MIT',
+      version: '1.2.0',
+      history: [
+        { ver: '1.2.0', commit: 'a12f90c', date: 'Dec 18, 09:40', msg: 'Add weekly missing-hours check & dry-run flag' },
+        { ver: '1.1.0', commit: '8d3c114', date: 'Dec 04, 16:15', msg: 'Support Jira Bug worklog sync' },
+        { ver: '1.0.0', commit: '3f09e82', date: 'Nov 12, 10:02', msg: 'Initial snapshot (Moved to SkillX Library)' }
+      ],
+      mounts: {
+        claude: { state: 'symlink', hash: 'a12f90c3', updated: 'Dec 18, 09:40' },
+        agents: { state: 'symlink', hash: 'a12f90c3', updated: 'Dec 18, 09:40' },
+        antigravity: { state: 'symlink', hash: 'a12f90c3', updated: 'Dec 18, 09:40' },
+        codex: { state: 'symlink', hash: 'a12f90c3', updated: 'Dec 18, 09:40' },
+        opencode: { state: 'none' },
+      },
+      body: '<h3>Clockify Worklog Automation</h3><p>Canonical source stored in <code>~/.skillx/library/clockify</code> and mounted via symlinks.</p><ul><li>Use Toggle switches in Agent Matrix above to live-mount or unmount this skill.</li><li>Zero impact on AgentKit (<code>ak-*</code>) projections.</li></ul>',
+      files: [
+        { path: 'SKILL.md', size: '3.1 KB' },
+        { path: 'references/jira-mapping.md', size: '1.7 KB' },
+        { path: 'scripts/sync_worklogs.py', size: '6.4 KB' },
+        { path: 'scripts/lib/clockify_api.py', size: '3.9 KB' },
+        { path: 'assets/weekly-template.json', size: '1.1 KB' }
+      ]
+    },
+    {
+      id: 'agent-friendly-docs',
+      name: 'agent-friendly-docs',
+      description: 'Create or refactor technical documentation into AI-agent-friendly documents optimized for preload context and task execution.',
+      owner: 'unmanaged',
+      drifted: true,
+      health: 'warn',
+      healthMsg: 'Description is 968 / 1024 chars — near agentskills.io metadata limit.',
+      tokens: 156,
+      license: 'Apache-2.0',
+      version: '1.0.3',
+      mounts: {
+        claude: { state: 'copy', hash: '77de01aa', updated: 'Dec 12, 18:04' },
+        antigravity: { state: 'copy', hash: '21bc8890', updated: 'Nov 19, 11:30' },
+        agents: { state: 'none' },
+        codex: { state: 'none' },
+        opencode: { state: 'none' },
+      },
+      diffLeft: {
+        label: '~/.claude/skills/agent-friendly-docs',
+        hash: '77de01aa',
+        lines: [
+          { n: 1, t: 'ctx', s: '---' },
+          { n: 2, t: 'ctx', s: 'name: agent-friendly-docs' },
+          { n: 3, t: 'del', s: 'version: "1.0.2"' },
+          { n: 4, t: 'ctx', s: '---' },
+          { n: 5, t: 'del', s: 'Include invariants and task routing table.' }
+        ]
+      },
+      diffRight: {
+        label: '~/.gemini/antigravity-cli/skills/agent-friendly-docs',
+        hash: '21bc8890',
+        lines: [
+          { n: 1, t: 'ctx', s: '---' },
+          { n: 2, t: 'ctx', s: 'name: agent-friendly-docs' },
+          { n: 3, t: 'add', s: 'version: "1.0.3"' },
+          { n: 4, t: 'ctx', s: '---' },
+          { n: 5, t: 'add', s: 'Include invariants, checklists, and task routing table.' }
+        ]
+      },
+      body: '<h3>Agent-Friendly Docs</h3><p>Converts sprawling prose docs into concise, high-signal preload architecture documents.</p>',
+      files: [{ path: 'SKILL.md', size: '3.8 KB' }]
+    },
+    {
+      id: '3dviz-pro-max',
+      name: '3dviz-pro-max',
+      description: 'Design and build expressive 3D scenes, explainers, and interactive WebGL/Three.js models.',
+      owner: 'skillx',
+      drifted: false,
+      health: 'ok',
+      tokens: 76,
+      license: 'MIT',
+      version: '2.0.1',
+      history: [
+        { ver: '2.0.1', commit: 'c501dd2', date: 'Dec 17, 16:12', msg: 'Tune studio-soft lighting preset' },
+        { ver: '2.0.0', commit: '77b1aa9', date: 'Nov 29, 11:05', msg: 'Upgrade WebGPU camera rig guidelines' }
+      ],
+      mounts: {
+        claude: { state: 'symlink', hash: 'c501dd22', updated: 'Dec 17, 16:12' },
+        agents: { state: 'symlink', hash: 'c501dd22', updated: 'Dec 17, 16:12' },
+        antigravity: { state: 'symlink', hash: 'c501dd22', updated: 'Dec 17, 16:12' },
+        codex: { state: 'none' },
+        opencode: { state: 'none' },
+      },
+      body: '<h3>3D Visualization Pipeline</h3><p>Provides camera rigs, lighting presets, and shader references for interactive 3D explainers.</p>',
+      files: [
+        { path: 'SKILL.md', size: '5.2 KB' },
+        { path: 'assets/lighting-presets.json', size: '1.9 KB' }
+      ]
+    },
+    {
+      id: 'ak-research',
+      name: 'ak-research',
+      description: 'Research technical solutions, analyze architectures and gather grounded requirements.',
+      owner: 'ak',
+      akIdentity: '@agentkit/research',
+      akKit: 'kit:engineer (v0.2.0)',
+      drifted: true,
+      health: 'ok',
+      tokens: 98,
+      license: 'AgentKit',
+      version: '0.2.0',
+      mounts: {
+        claude: { state: 'ak-copy', hash: 'e901a4f1', updated: 'Dec 15, 10:32' },
+        agents: { state: 'ak-copy', hash: 'd112b8c0', updated: 'Nov 05, 09:39' },
+        antigravity: { state: 'ak-copy', hash: 'e901a4f1', updated: 'Dec 15, 10:32' },
+        codex: { state: 'none' },
+        opencode: { state: 'none' },
+      },
+      diffLeft: {
+        label: '~/.claude/skills/ak-research (ak latest)',
+        hash: 'e901a4f1',
+        lines: [
+          { n: 1, t: 'ctx', s: '# Research Workflow' },
+          { n: 2, t: 'add', s: 'Prefer official docs and primary sources.' }
+        ]
+      },
+      diffRight: {
+        label: '~/.agents/skills/ak-research (stale projection)',
+        hash: 'd112b8c0',
+        lines: [
+          { n: 1, t: 'ctx', s: '# Research Workflow' },
+          { n: 2, t: 'del', s: 'Search web and summarize findings.' }
+        ]
+      },
+      body: '<h3>Read-Only Drift Detection for AgentKit</h3><p>Notice that SkillX still alerts you when an <code>ak-*</code> projection drifts, but blocks direct edits and suggests reconciling via <code>ak</code> CLI.</p>',
+      files: [{ path: 'SKILL.md', size: '2.9 KB' }]
+    },
+    {
+      id: 'find-skills',
+      name: 'find-skills',
+      description: 'Discover and install community agent skills via Vercel skills CLI.',
+      owner: 'cli',
+      cliSource: '~/.agents/.skill-lock.json (vercel-labs/skills)',
+      drifted: false,
+      health: 'ok',
+      tokens: 72,
+      license: 'MIT',
+      version: '1.1.0',
+      mounts: {
+        claude: { state: 'none' },
+        agents: { state: 'copy', hash: 'f400aa12', updated: 'Oct 15, 07:49' },
+        antigravity: { state: 'none' },
+        codex: { state: 'none' },
+        opencode: { state: 'none' },
+      },
+      body: '<h3>Skills CLI Tracked</h3><p>Tracked in <code>~/.agents/.skill-lock.json</code>. Protected by default so <code>npx skills update</code> stays conflict-free.</p>',
+      files: [{ path: 'SKILL.md', size: '1.8 KB' }]
+    },
+    {
+      id: 'spreadsheet',
+      name: 'spreadsheet',
+      description: 'Create, edit, analyze, and format .xlsx / .csv spreadsheets with formula recalculation.',
+      owner: 'unmanaged',
+      drifted: false,
+      health: 'error',
+      healthMsg: 'Broken symlink detected at ~/.codex/skills/spreadsheet (target missing).',
+      tokens: 88,
+      license: 'MIT',
+      version: '1.0.0',
+      mounts: {
+        claude: { state: 'none' },
+        agents: { state: 'copy', hash: '33ab9901', updated: 'Nov 11, 14:15' },
+        antigravity: { state: 'none' },
+        codex: { state: 'broken', hash: 'missing', updated: 'Broken link' },
+        opencode: { state: 'none' },
+      },
+      body: '<h3>Spreadsheet Toolkit</h3><p>Contains Python scripts for openpyxl formula auditing and PDF preview rendering.</p>',
+      files: [
+        { path: 'SKILL.md', size: '3.4 KB' },
+        { path: 'scripts/recalc.py', size: '4.1 KB' }
+      ]
+    },
+    {
+      id: 'doc',
+      name: 'doc',
+      description: 'Read, create, and edit .docx Word documents with layout fidelity checks.',
+      owner: 'skillx',
+      drifted: false,
+      health: 'ok',
+      tokens: 68,
+      license: 'MIT',
+      version: '1.0.2',
+      history: [
+        { ver: '1.0.2', commit: 'bb1290e', date: 'Dec 18, 08:15', msg: 'Add LibreOffice visual check step' },
+        { ver: '1.0.0', commit: '19ab400', date: 'Oct 20, 14:30', msg: 'Initial snapshot (Moved to SkillX Library)' }
+      ],
+      mounts: {
+        claude: { state: 'symlink', hash: 'bb1290ef', updated: 'Dec 18, 08:15' },
+        agents: { state: 'symlink', hash: 'bb1290ef', updated: 'Dec 18, 08:15' },
+        antigravity: { state: 'none' },
+        codex: { state: 'symlink', hash: 'bb1290ef', updated: 'Dec 18, 08:15' },
+        opencode: { state: 'symlink', hash: 'bb1290ef', updated: 'Dec 18, 08:15' },
+      },
+      body: '<h3>DOCX Authoring</h3><p>Uses <code>python-docx</code> and LibreOffice headless rendering for visual verification.</p>',
+      files: [{ path: 'SKILL.md', size: '2.7 KB' }]
+    }
+  ]
+};
+
+const icons = {
+  layers: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg>',
+  folder: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>',
+  drift: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+  health: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
+  lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+  shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>',
+  terminal: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+  gauge: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+  sliders: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/></svg>',
+  ext: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+  file: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>',
+  spark: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M3 12h18"/></svg>'
+};
+
+function getFilteredSkills() {
+  return state.skills.filter(sk => {
+    if (state.nav === 'managed' && sk.owner !== 'skillx') return false;
+    if (state.nav === 'unmanaged' && sk.owner !== 'unmanaged') return false;
+    if (state.nav === 'drifted' && !sk.drifted) return false;
+    if (state.nav === 'issues' && sk.health === 'ok') return false;
+    if (state.nav === 'ak' && sk.owner !== 'ak') return false;
+    if (state.nav === 'cli' && sk.owner !== 'cli') return false;
+    if (state.nav.startsWith('agent:')) {
+      const aid = state.nav.split(':')[1];
+      if (!sk.mounts[aid] || sk.mounts[aid].state === 'none') return false;
+    }
+    if (state.chip === 'drifted' && !sk.drifted) return false;
+    if (state.chip === 'managed' && sk.owner !== 'skillx') return false;
+    if (state.chip === 'locked' && sk.owner !== 'ak' && sk.owner !== 'cli') return false;
+    if (state.search.trim()) {
+      const q = state.search.toLowerCase();
+      if (!sk.name.toLowerCase().includes(q) && !sk.description.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function activeMountCount(sk) {
+  return Object.values(sk.mounts).filter(m => m.state !== 'none').length;
+}
+
+function ownerBadgeHTML(owner) {
+  if (owner === 'ak') return `<span class="owner-pill owner-ak">${icons.lock} ak</span>`;
+  if (owner === 'skillx') return `<span class="owner-pill owner-sx">SX</span>`;
+  if (owner === 'cli') return `<span class="owner-pill owner-cli">CLI</span>`;
+  return `<span class="owner-pill owner-local">Local</span>`;
+}
+
+function calcAgentTokens(agent) {
+  let sxTokens = 0, localTokens = 0, sxCount = 0, localCount = 0;
+  state.skills.forEach(sk => {
+    const m = sk.mounts[agent.id];
+    if (!m || m.state === 'none' || sk.owner === 'ak') return;
+    if (sk.owner === 'skillx') { sxTokens += sk.tokens; sxCount++; }
+    else { localTokens += sk.tokens; localCount++; }
+  });
+  return {
+    ak: agent.baseAkTokens,
+    sx: sxTokens,
+    local: localTokens,
+    total: agent.baseAkTokens + sxTokens + localTokens,
+    count: agent.baseAkCount + sxCount + localCount
+  };
+}
+
+function renderSidebar() {
+  const managedCount = state.skills.filter(s => s.owner === 'skillx').length;
+  const unmanagedCount = state.skills.filter(s => s.owner === 'unmanaged').length;
+  const driftedCount = state.skills.filter(s => s.drifted).length;
+  const issuesCount = state.skills.filter(s => s.health !== 'ok').length;
+
+  const navBtn = (id, icon, label, badge, badgeCls = '') => `
+    <button class="nav-item ${state.nav === id ? 'active' : ''}" onclick="setNav('${id}')">
+      <span class="nav-item-left">${icon}<span>${label}</span></span>
+      ${badge !== undefined ? `<span class="nav-badge ${badgeCls}">${badge}</span>` : ''}
+    </button>`;
+
+  document.getElementById('sidebar').innerHTML = `
+    <div>
+      <div class="nav-group-label">Library</div>
+      ${navBtn('all', icons.layers, 'All Skills', '166')}
+      ${navBtn('managed', icons.check, 'SkillX Library', managedCount, 'green')}
+      ${navBtn('unmanaged', icons.folder, 'Unmanaged Local', unmanagedCount)}
+      ${navBtn('drifted', icons.drift, 'Drifted', driftedCount, driftedCount > 0 ? 'amber' : '')}
+      ${navBtn('issues', icons.health, 'Health Issues', issuesCount, issuesCount > 0 ? 'red' : '')}
+    </div>
+    <div>
+      <div class="nav-group-label">External (Read-Only)</div>
+      ${navBtn('ak', icons.lock, 'AgentKit (ak)', '105', 'indigo')}
+      ${navBtn('cli', icons.shield, 'Skills CLI & Plugins', '9')}
+    </div>
+    <div>
+      <div class="nav-group-label">Agents</div>
+      ${AGENTS.map(a => {
+        const t = calcAgentTokens(a);
+        return navBtn('agent:' + a.id, icons.terminal, a.name, t.count);
+      }).join('')}
+    </div>
+    <div>
+      <div class="nav-group-label">Profiles</div>
+      ${Object.keys(PROFILES).map(p => `
+        <button class="nav-item ${state.profile === p ? 'active' : ''}" onclick="switchProfile('${p}')">
+          <span class="nav-item-left">${icons.sliders}<span>${p}</span></span>
+          ${state.profile === p ? '<span class="nav-badge green">Active</span>' : ''}
+        </button>
+      `).join('')}
+    </div>
+    <div>
+      <div class="nav-group-label">Diagnostics</div>
+      ${navBtn('budget', icons.gauge, 'Context Budget', '~14k')}
+    </div>
+    <div class="sidebar-footer">
+      <span>~/.skillx/library</span>
+      <span>7 roots</span>
+    </div>
+  `;
+}
+
+function renderList() {
+  const list = getFilteredSkills();
+  const el = document.getElementById('skillList');
+  if (list.length === 0) {
+    el.innerHTML = `<div style="padding:28px 14px;text-align:center;color:var(--text-tertiary);font-size:12px;">No skills match the current filter.</div>`;
+  } else {
+    el.innerHTML = list.map(sk => {
+      const dotCls = sk.health === 'error' ? 'dot-error' : sk.drifted ? 'dot-drifted' : sk.owner === 'ak' ? 'dot-locked' : sk.owner === 'skillx' ? 'dot-synced' : 'dot-local';
+      return `
+        <button class="skill-row ${state.nav !== 'budget' && state.selectedId === sk.id ? 'active' : ''}" role="option" aria-selected="${state.selectedId === sk.id}" onclick="selectSkill('${sk.id}')">
+          <div class="row-top">
+            <div class="row-name-wrap">
+              <span class="status-dot ${dotCls}"></span>
+              <span class="row-name">${sk.name}</span>
+            </div>
+            ${ownerBadgeHTML(sk.owner)}
+          </div>
+          <div class="row-bottom">
+            <span class="row-desc">${sk.description}</span>
+            <span class="row-meta">${activeMountCount(sk)}d · ~${sk.tokens}t</span>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+  document.getElementById('listFooter').innerHTML = `<span>Showing ${list.length} sample items</span><span>ak lock: ON</span>`;
+}
+
+function renderDetail() {
+  const col = document.getElementById('detailCol');
+  const statusEl = document.getElementById('toolbarStatus');
+
+  if (state.nav === 'budget') {
+    statusEl.innerHTML = `<span>Diagnostics</span> <span>/</span> <strong style="color:var(--text-primary)">Context Budget & Health</strong>`;
+    renderBudgetView(col);
+    return;
+  }
+
+  const sk = state.skills.find(s => s.id === state.selectedId) || state.skills[0];
+  if (!sk) return;
+
+  statusEl.innerHTML = `<span>${sk.owner === 'ak' ? 'External · AgentKit' : sk.owner === 'skillx' ? '~/.skillx/library' : 'Unmanaged Local'}</span> <span>/</span> <strong style="color:var(--text-primary)">${sk.name}</strong>`;
+
+  const isLocked = sk.owner === 'ak' || sk.owner === 'cli';
+  let bannerHTML = '';
+  if (sk.owner === 'ak') {
+    bannerHTML = `
+      <div class="banner banner-ak">
+        <div class="banner-left">
+          ${icons.lock}
+          <div>
+            <span class="banner-strong">Managed by AgentKit (${sk.akIdentity}) — Read-Only</span>
+            <span class="banner-sub">Protected via <code>~/.agentkit/state/skill-lock.json</code> (${sk.akKit}). SkillX never mutates or symlinks <code>ak-*</code> paths to prevent conflicts with <code>ak upgrade</code>.${sk.drifted ? ' Drift detected across projections — reconcile using the <code>ak</code> CLI.' : ''}</span>
+          </div>
+        </div>
+        ${sk.drifted ? `<button class="btn btn-secondary" onclick="setDetailTab('diff')">Inspect Diff</button>` : ''}
+      </div>`;
+  } else if (sk.owner === 'cli') {
+    bannerHTML = `
+      <div class="banner banner-cli">
+        <div class="banner-left">
+          ${icons.shield}
+          <div>
+            <span class="banner-strong">Tracked by External CLI — Read-Only by Default</span>
+            <span class="banner-sub">Owned by <code>${sk.cliSource}</code>. Update via <code>npx skills update</code> or explicitly unlock in Settings to adopt.</span>
+          </div>
+        </div>
+      </div>`;
+  } else if (sk.health === 'error') {
+    bannerHTML = `
+      <div class="banner banner-error">
+        <div class="banner-left">
+          ${icons.drift}
+          <div>
+            <span class="banner-strong">Health Issue Detected</span>
+            <span class="banner-sub">${sk.healthMsg}</span>
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="openAdoptSheet('${sk.id}')">Repair & Move to Library…</button>
+      </div>`;
+  } else if (sk.drifted) {
+    bannerHTML = `
+      <div class="banner banner-drift">
+        <div class="banner-left">
+          ${icons.drift}
+          <div>
+            <span class="banner-strong">Content Diverged Across ${activeMountCount(sk)} Agent Directories</span>
+            <span class="banner-sub">Multiple copies of <code>SKILL.md</code> have different SHA-256 hashes. Compare diffs or move 1 canonical copy into <code>~/.skillx/library</code>.</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button class="btn btn-secondary" onclick="setDetailTab('diff')">Compare Diff</button>
+          <button class="btn btn-primary" onclick="openAdoptSheet('${sk.id}')">Move to Library…</button>
+        </div>
+      </div>`;
+  }
+
+  let tabBodyHTML = '';
+  if (state.detailTab === 'overview') {
+    tabBodyHTML = `
+      <div class="card">
+        <div class="card-head">
+          <span>Agent Mount Matrix</span>
+          <span>${isLocked ? 'Locked (Read-Only)' : sk.owner === 'skillx' ? 'Live Symlink Control' : 'Move to Library to enable live toggles'}</span>
+        </div>
+        ${AGENTS.map(a => {
+          const m = sk.mounts[a.id] || { state: 'none' };
+          let tag = `<span class="state-tag st-none">Not mounted</span>`;
+          if (m.state === 'symlink') tag = `<span class="state-tag st-sym">Symlinked</span>`;
+          else if (m.state === 'copy') tag = `<span class="state-tag st-copy">Local Copy</span>`;
+          else if (m.state === 'ak-copy') tag = `<span class="state-tag st-ak">ak Copy</span>`;
+          else if (m.state === 'broken') tag = `<span class="state-tag st-broken">Broken Link</span>`;
+
+          let control = '';
+          if (sk.owner === 'ak') {
+            control = `<span class="lock-cell" title="Protected by AgentKit lockfile">${icons.lock}</span>`;
+          } else if (sk.owner === 'cli') {
+            control = `<button class="mac-switch ${m.state !== 'none' ? 'on' : ''}" disabled title="Tracked by npx skills"></button>`;
+          } else {
+            control = `<button class="mac-switch ${m.state !== 'none' && m.state !== 'broken' ? 'on' : ''}" onclick="toggleMount('${sk.id}', '${a.id}')" aria-label="Toggle ${a.name} mount"></button>`;
+          }
+          return `
+            <div class="matrix-row">
+              <div class="matrix-agent">${a.name}</div>
+              <div class="matrix-path">${a.path}/${sk.name}</div>
+              <div>${tag}</div>
+              ${control}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>Frontmatter & Health (agentskills.io)</span>
+          <span>${sk.health === 'ok' ? 'Spec Valid' : sk.health === 'warn' ? '1 Warning' : '1 Error'}</span>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-cell">
+            <div class="metric-label">Context Cost / Turn</div>
+            <div class="metric-value">~${sk.tokens} tokens</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">Mounted Targets</div>
+            <div class="metric-value">${activeMountCount(sk)} / ${AGENTS.length} agents</div>
+          </div>
+          <div class="metric-cell">
+            <div class="metric-label">License / Version</div>
+            <div class="metric-value">${sk.license} · ${sk.version}</div>
+          </div>
+        </div>
+        ${sk.healthMsg ? `<div style="padding:10px 14px;border-bottom:1px solid var(--border-subtle);color:${sk.health === 'error' ? 'var(--red-text)' : 'var(--amber-text)'};font-size:12px;">${sk.healthMsg}</div>` : ''}
+        <div class="kv-grid">
+          <div class="kv-key">name</div><div class="kv-val">${sk.name}</div>
+          <div class="kv-key">description</div><div class="kv-val">${sk.description}</div>
+          <div class="kv-key">canonical</div><div class="kv-val" style="font-family:var(--font-mono);font-size:11.5px;">${sk.owner === 'skillx' ? '~/.skillx/library/' + sk.name : sk.owner === 'ak' ? '~/.agentkit/store/ (' + sk.akIdentity + ')' : 'Not in SkillX Library yet'}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>SKILL.md Preview</span>
+          <button class="icon-btn" style="height:22px;font-size:11px;" onclick="showToast('Opened SKILL.md in default editor')">${icons.ext} Open in Editor</button>
+        </div>
+        <div class="md-preview">${sk.body}</div>
+      </div>
+    `;
+  } else if (state.detailTab === 'diff') {
+    if (!sk.diffLeft) {
+      tabBodyHTML = `
+        <div class="card">
+          <div style="padding:36px 20px;text-align:center;color:var(--text-secondary);">
+            <div style="font-weight:600;color:var(--text-primary);margin-bottom:4px;">All mounted copies match</div>
+            <div style="font-size:12px;">SHA-256 hashes are identical across active directories. No drift detected.</div>
+          </div>
+        </div>`;
+    } else {
+      tabBodyHTML = `
+        <div class="card">
+          <div class="diff-toolbar">
+            <span style="font-size:12px;font-weight:600;">Side-by-Side SKILL.md Diff</span>
+            <div style="display:flex;gap:8px;">
+              ${sk.owner === 'ak'
+                ? `<span style="font-size:11.5px;color:var(--indigo);display:inline-flex;align-items:center;gap:5px;">${icons.lock} Read-only — run <code>ak</code> to reconcile</span>`
+                : `<button class="btn btn-secondary" onclick="openAdoptSheet('${sk.id}', 'left')">Use Left & Move to Library…</button>
+                   <button class="btn btn-primary" onclick="openAdoptSheet('${sk.id}', 'right')">Use Right & Move to Library…</button>`}
+            </div>
+          </div>
+          <div class="diff-col-head">
+            <div><span>${sk.diffLeft.label}</span><span>#${sk.diffLeft.hash}</span></div>
+            <div><span>${sk.diffRight.label}</span><span>#${sk.diffRight.hash}</span></div>
+          </div>
+          <div class="diff-body">
+            <div class="diff-pane">
+              ${sk.diffLeft.lines.map(l => `<div class="diff-line ${l.t === 'del' ? 'diff-del' : l.t === 'add' ? 'diff-add' : ''}"><span class="diff-ln">${l.n}</span><span>${escapeHtml(l.s)}</span></div>`).join('')}
+            </div>
+            <div class="diff-pane">
+              ${sk.diffRight.lines.map(l => `<div class="diff-line ${l.t === 'del' ? 'diff-del' : l.t === 'add' ? 'diff-add' : ''}"><span class="diff-ln">${l.n}</span><span>${escapeHtml(l.s)}</span></div>`).join('')}
+            </div>
+          </div>
+        </div>`;
+    }
+  } else if (state.detailTab === 'files') {
+    const activeFile = sk.files.find(f => f.path === state.selectedFile) || sk.files[0];
+    const isMd = activeFile.path.endsWith('.md');
+    const isScript = activeFile.path.endsWith('.py') || activeFile.path.endsWith('.sh');
+    const sampleSource = getFilePreviewSource(sk, activeFile);
+
+    tabBodyHTML = `
+      <div class="card">
+        <div class="card-head">
+          <span>Bundle Files & Inline Preview</span>
+          <span>${sk.files.length} files · Press Space for macOS Quick Look</span>
+        </div>
+        <div class="files-split">
+          <div class="files-tree" role="tree" aria-label="Skill directory tree">
+            ${renderDirectoryTreeHTML(sk, activeFile.path)}
+          </div>
+          <div class="file-preview-pane">
+            <div class="file-preview-bar">
+              <span style="font-family:var(--font-mono);color:var(--text-primary);font-weight:500;">${activeFile.path} <span style="color:var(--text-tertiary);font-weight:400;">(${activeFile.size})</span></span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${isMd ? `
+                  <button class="chip ${state.fileMode === 'rendered' ? 'active' : ''}" onclick="setFileMode('rendered')">Rendered</button>
+                  <button class="chip ${state.fileMode === 'raw' ? 'active' : ''}" onclick="setFileMode('raw')">Raw</button>
+                ` : ''}
+                ${isScript ? `<span class="script-tag" title="Executable script inside skill bundle">Executable Script</span>` : ''}
+                <button class="icon-btn" style="height:24px;font-size:11px;" onclick="showToast('Copied ${activeFile.path} to clipboard')">Copy</button>
+                <button class="icon-btn" style="height:24px;font-size:11px;" onclick="showToast('Opened macOS Quick Look for ${activeFile.path}')">Quick Look</button>
+              </div>
+            </div>
+            ${isMd && state.fileMode === 'rendered'
+              ? `<div class="md-preview">${activeFile.path === 'SKILL.md' ? sk.body : `<h3>${activeFile.path}</h3><p>Reference instructions loaded on-demand during agent execution (progressive disclosure — zero startup token cost).</p><pre style="margin-top:8px;padding:10px;border-radius:6px;background:var(--card-bg);font-family:var(--font-mono);font-size:11px;overflow:auto;">${escapeHtml(sampleSource)}</pre>`}</div>`
+              : `<div class="code-viewer">${sampleSource.split('\n').map((line, i) => `<div class="code-line"><span class="code-ln">${i + 1}</span><span>${escapeHtml(line)}</span></div>`).join('')}</div>`
+            }
+          </div>
+        </div>
+      </div>`;
+  } else {
+    if (sk.owner === 'skillx') {
+      const hist = sk.history || [{ ver: sk.version, commit: 'initial', date: 'Just now', msg: 'Moved to SkillX Library' }];
+      tabBodyHTML = `
+        <div class="card">
+          <div class="card-head">
+            <span>Local Git Version History (~/.skillx/library/${sk.name})</span>
+            <span>Current: v${sk.version} · ${hist.length} snapshots</span>
+          </div>
+          <div class="snap-form">
+            <input id="snapVer" class="snap-input" style="width:88px;font-family:var(--font-mono);" value="${bumpPatch(sk.version)}" placeholder="v1.2.1" aria-label="Version number" />
+            <input id="snapMsg" class="snap-input" style="flex:1;min-width:180px;" placeholder="Snapshot note (e.g. Refine prompt rules)…" aria-label="Snapshot note" />
+            <button class="btn btn-primary" style="height:28px;" onclick="saveSnapshot('${sk.id}')">Save Snapshot</button>
+          </div>
+          ${hist.map((h, idx) => `
+            <div class="history-row">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <strong style="font-family:var(--font-mono);font-size:12px;">v${h.ver}</strong>
+                  <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);">#${h.commit}</span>
+                  ${idx === 0 ? '<span class="owner-pill owner-sx">Current</span>' : ''}
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${escapeHtml(h.msg)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span style="font-size:11px;color:var(--text-tertiary);">${h.date}</span>
+                ${idx > 0 ? `<button class="btn btn-secondary" style="height:26px;font-size:11.5px;" onclick="restoreSnapshot('${sk.id}', ${idx})">Restore</button>` : ''}
+              </div>
+            </div>
+          `).join('')}
+        </div>`;
+    } else if (sk.owner === 'ak' || sk.owner === 'cli') {
+      tabBodyHTML = `
+        <div class="card">
+          <div style="padding:28px 20px;text-align:center;color:var(--text-secondary);">
+            <div style="font-weight:600;color:var(--text-primary);margin-bottom:5px;">Externally Versioned (v${sk.version})</div>
+            <div style="font-size:12px;max-width:46ch;margin:0 auto;">${sk.owner === 'ak' ? `Managed by AgentKit (${sk.akKit}). Use <code>ak</code> CLI to upgrade or roll back this skill.` : `Tracked via <code>${sk.cliSource}</code>. Use <code>npx skills update</code> to manage versions.`}</div>
+          </div>
+        </div>`;
+    } else {
+      tabBodyHTML = `
+        <div class="card">
+          <div style="padding:28px 20px;text-align:center;color:var(--text-secondary);">
+            <div style="font-weight:600;color:var(--text-primary);margin-bottom:5px;">No Version History Yet (v${sk.version})</div>
+            <div style="font-size:12px;max-width:48ch;margin:0 auto 14px;">Move this skill into <code>~/.skillx/library/</code> to enable automatic local Git snapshots, version bumping, and 1-click rollback.</div>
+            <button class="btn btn-primary" onclick="openAdoptSheet('${sk.id}')">Move to Library…</button>
+          </div>
+        </div>`;
+    }
+  }
+
+  col.innerHTML = `
+    <div class="detail-header">
+      <div>
+        <div class="detail-title-row">
+          <h1 class="detail-title">${sk.name}</h1>
+          ${ownerBadgeHTML(sk.owner)}
+          <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-tertiary);">v${sk.version}</span>
+        </div>
+        <p class="detail-subtitle">${sk.description}</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-secondary" onclick="showToast('Revealed ${sk.name} in Finder')">Reveal in Finder</button>
+        ${sk.owner === 'unmanaged' ? `<button class="btn btn-primary" onclick="openAdoptSheet('${sk.id}')">Move to Library…</button>` : ''}
+        ${!isLocked ? `<button class="btn btn-danger" onclick="openDeleteSheet('${sk.id}')">Delete…</button>` : ''}
+      </div>
+    </div>
+
+    ${bannerHTML}
+
+    <div class="segmented" role="tablist">
+      <button class="seg-btn ${state.detailTab === 'overview' ? 'active' : ''}" role="tab" onclick="setDetailTab('overview')">Overview & Mounts</button>
+      <button class="seg-btn ${state.detailTab === 'diff' ? 'active' : ''}" role="tab" onclick="setDetailTab('diff')">
+        Diff & Sync ${sk.drifted ? '<span class="nav-badge amber" style="margin-left:2px;">Drift</span>' : ''}
+      </button>
+      <button class="seg-btn ${state.detailTab === 'files' ? 'active' : ''}" role="tab" onclick="setDetailTab('files')">Files (${sk.files.length})</button>
+      <button class="seg-btn ${state.detailTab === 'history' ? 'active' : ''}" role="tab" onclick="setDetailTab('history')">History${sk.owner === 'skillx' && sk.history ? ' (' + sk.history.length + ')' : ''}</button>
+    </div>
+
+    ${tabBodyHTML}
+  `;
+}
+
+function renderBudgetView(col) {
+  const maxBudget = 16000;
+  const driftedSkills = state.skills.filter(s => s.drifted);
+  const issueSkills = state.skills.filter(s => s.health !== 'ok');
+
+  col.innerHTML = `
+    <div class="detail-header">
+      <div>
+        <div class="detail-title-row"><h1 class="detail-title">Context Budget & Health</h1></div>
+        <p class="detail-subtitle">Estimated system-prompt metadata tokens injected at session startup across your macOS agent directories. Soft target: &lt; 15,000 tokens/turn.</p>
+      </div>
+      <button class="btn btn-secondary" onclick="simulateRescan()">Recalculate</button>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi-card"><div class="metric-label">Total Unique Skills</div><div class="kpi-num">166</div></div>
+      <div class="kpi-card"><div class="metric-label">AgentKit (Protected)</div><div class="kpi-num" style="color:var(--indigo)">105</div></div>
+      <div class="kpi-card"><div class="metric-label">User Skills (Manageable)</div><div class="kpi-num" style="color:var(--green-text)">61</div></div>
+      <div class="kpi-card"><div class="metric-label">Drifted / Health Issues</div><div class="kpi-num" style="color:var(--amber-text)">${driftedSkills.length} / ${issueSkills.length}</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>Per-Agent Startup Metadata Token Overhead</span>
+        <span>Profile: ${state.profile}</span>
+      </div>
+      <div class="legend">
+        <span class="legend-item"><span class="swatch seg-ak"></span>AgentKit (ak) Base</span>
+        <span class="legend-item"><span class="swatch seg-sx"></span>SkillX Managed (Profile-controlled)</span>
+        <span class="legend-item"><span class="swatch seg-local"></span>Unmanaged Local</span>
+      </div>
+      ${AGENTS.map(a => {
+        const t = calcAgentTokens(a);
+        const wAk = Math.min(100, (t.ak / maxBudget) * 100);
+        const wSx = Math.min(100 - wAk, (t.sx / maxBudget) * 100);
+        const wLoc = Math.min(100 - wAk - wSx, (t.local / maxBudget) * 100);
+        return `
+          <div class="budget-row">
+            <div class="budget-top">
+              <strong>${a.name} <span style="font-weight:400;color:var(--text-tertiary);font-family:var(--font-mono);font-size:11px;margin-left:6px;">${a.path}</span></strong>
+              <span style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">~${t.total.toLocaleString()} tokens · ${t.count} skills</span>
+            </div>
+            <div class="stacked-bar">
+              <div class="seg-ak" style="width:${wAk}%" title="AgentKit: ~${t.ak} tokens"></div>
+              <div class="seg-sx" style="width:${wSx}%" title="SkillX: ~${t.sx} tokens"></div>
+              <div class="seg-local" style="width:${wLoc}%" title="Unmanaged: ~${t.local} tokens"></div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>Actionable Health & Drift Checklist</span>
+        <span>Click to inspect</span>
+      </div>
+      ${[...issueSkills, ...driftedSkills.filter(d => d.health === 'ok')].map(sk => `
+        <div class="matrix-row" style="grid-template-columns: 180px 1fr 90px;cursor:pointer;" onclick="jumpToSkill('${sk.id}', '${sk.drifted ? 'diff' : 'overview'}')">
+          <div class="matrix-agent">${sk.name}</div>
+          <div style="font-size:12px;color:var(--text-secondary);">${sk.healthMsg || 'SKILL.md content diverged across agent directories'}</div>
+          <div style="justify-self:end;">${ownerBadgeHTML(sk.owner)}</div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderMenuBar() {
+  const drifted = state.skills.filter(s => s.drifted && s.owner !== 'ak').length;
+  document.getElementById('menuBarPopover').innerHTML = `
+    <div class="mb-head">
+      <strong style="font-size:13px;display:inline-flex;align-items:center;gap:6px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+        SkillX
+      </strong>
+      <span class="live-pill"><span class="live-dot"></span> Live</span>
+    </div>
+    <div class="mb-section">
+      <div class="mb-label">Switch Profile (SkillX-managed only)</div>
+      ${Object.keys(PROFILES).map(p => `
+        <button class="mb-row" onclick="switchProfile('${p}')">
+          <span>${p}</span>
+          <span style="color:${state.profile === p ? 'var(--green-text)' : 'var(--text-tertiary)'};font-size:11.5px;">${state.profile === p ? 'Active' : ''}</span>
+        </button>
+      `).join('')}
+    </div>
+    <div class="mb-section">
+      <div class="mb-label">Agent Pulse</div>
+      ${AGENTS.slice(0, 4).map(a => {
+        const t = calcAgentTokens(a);
+        return `<div class="mb-row" style="cursor:default;"><span style="color:var(--text-secondary);">${a.name}</span><span style="font-variant-numeric:tabular-nums;font-size:11.5px;color:var(--text-tertiary);">${t.count} · ~${(t.total/1000).toFixed(1)}k</span></div>`;
+      }).join('')}
+    </div>
+    ${drifted > 0 ? `
+      <div class="mb-section">
+        <button class="mb-row" style="background:var(--amber-soft);color:var(--amber-text);font-weight:500;" onclick="toggleMenuBar();setNav('drifted');">
+          <span>${drifted} user skills drifted — Review</span>
+          <span>→</span>
+        </button>
+      </div>` : ''}
+    <div class="mb-foot">
+      <button class="icon-btn" style="border:none;height:24px;" onclick="toggleMenuBar()">Open SkillX ⌘O</button>
+      <button class="icon-btn" style="border:none;height:24px;" onclick="simulateRescan()">Rescan ⌘R</button>
+    </div>
+  `;
+}
+
+let pendingAdoptId = null;
+function openAdoptSheet(skillId, side = 'right') {
+  const sk = state.skills.find(s => s.id === skillId);
+  if (!sk || sk.owner === 'ak') return;
+  pendingAdoptId = skillId;
+  const sourceLabel = side === 'left' && sk.diffLeft ? sk.diffLeft.label : (sk.diffRight ? sk.diffRight.label : '~/.agents/skills/' + sk.name);
+
+  document.getElementById('adoptSheet').innerHTML = `
+    <div class="sheet-head">
+      <div class="sheet-title">Move to SkillX Library: ${sk.name}</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">Stores 1 canonical copy in <code>~/.skillx/library/</code> and symlinks it to selected agents.</div>
+    </div>
+    <div class="sheet-body">
+      <div>
+        <div class="nav-group-label" style="padding-left:0;">Target Agent Symlinks</div>
+        <div class="check-list">
+          ${AGENTS.map(a => {
+            const mounted = sk.mounts[a.id] && sk.mounts[a.id].state !== 'none';
+            return `<label class="check-item"><input type="checkbox" name="adoptTarget" value="${a.id}" ${mounted ? 'checked' : ''} /> <span>${a.name}</span></label>`;
+          }).join('')}
+        </div>
+      </div>
+      <div>
+        <div class="nav-group-label" style="padding-left:0;">Planned Operations (Zero-Conflict Guard Verified)</div>
+        <div class="plan-log">
+          <div><span class="op-tag op-copy">COPY</span> ${sourceLabel} → ~/.skillx/library/${sk.name}</div>
+          <div><span class="op-tag op-bak">BACKUP</span> Existing loose copies → ~/.skillx/backups/20261218/${sk.name}/</div>
+          <div><span class="op-tag op-sym">SYMLINK</span> Selected agent paths → ~/.skillx/library/${sk.name}</div>
+          <div><span class="op-tag op-skip">GUARD</span> Verified not present in ~/.agentkit/state/skill-lock.json</div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn btn-secondary" onclick="closeAdoptSheet()">Cancel</button>
+      <button class="btn btn-primary" onclick="confirmAdopt()">Confirm & Move to Library</button>
+    </div>
+  `;
+  document.getElementById('adoptSheetBackdrop').classList.add('open');
+}
+
+function closeAdoptSheet() {
+  document.getElementById('adoptSheetBackdrop').classList.remove('open');
+  pendingAdoptId = null;
+}
+
+function confirmAdopt() {
+  const sk = state.skills.find(s => s.id === pendingAdoptId);
+  if (!sk) return;
+  const checked = Array.from(document.querySelectorAll('input[name="adoptTarget"]:checked')).map(i => i.value);
+  sk.owner = 'skillx';
+  sk.drifted = false;
+  sk.health = 'ok';
+  sk.healthMsg = null;
+  sk.diffLeft = null;
+  sk.diffRight = null;
+  if (!sk.history) {
+    sk.history = [{ ver: sk.version, commit: Math.random().toString(16).slice(2, 9), date: 'Just now', msg: 'Initial snapshot (Moved to SkillX Library)' }];
+  }
+  AGENTS.forEach(a => {
+    sk.mounts[a.id] = checked.includes(a.id)
+      ? { state: 'symlink', hash: 'canonical', updated: 'Just now' }
+      : { state: 'none' };
+  });
+  state.detailTab = 'overview';
+  closeAdoptSheet();
+  renderAll();
+  showToast(`Moved "${sk.name}" to ~/.skillx/library · Backups saved · ak untouched`);
+}
+
+function openDeleteSheet(skillId) {
+  const sk = state.skills.find(s => s.id === skillId);
+  if (!sk || sk.owner === 'ak' || sk.owner === 'cli') return;
+  const mountedAgents = AGENTS.filter(a => sk.mounts[a.id] && sk.mounts[a.id].state !== 'none');
+
+  document.getElementById('adoptSheet').innerHTML = `
+    <div class="sheet-head">
+      <div class="sheet-title" style="color:var(--red-text);">Delete Skill: ${sk.name}</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">Safe deletion — files are moved to <strong>macOS Trash</strong> (recoverable) and dangling symlinks are cleaned up.</div>
+    </div>
+    <div class="sheet-body">
+      <div>
+        <div class="nav-group-label" style="padding-left:0;">Planned Operations (Zero-Conflict Guard Verified)</div>
+        <div class="plan-log">
+          ${sk.owner === 'skillx'
+            ? `<div><span class="op-tag" style="color:var(--red-text);">TRASH</span> ~/.skillx/library/${sk.name} → macOS Trash</div>`
+            : mountedAgents.map(a => `<div><span class="op-tag" style="color:var(--red-text);">TRASH</span> ${a.path}/${sk.name} → macOS Trash</div>`).join('')}
+          ${sk.owner === 'skillx' && mountedAgents.length
+            ? `<div><span class="op-tag op-bak">CLEANUP</span> Remove ${mountedAgents.length} symlink(s) across ${mountedAgents.map(a => a.name).join(', ')}</div>`
+            : ''}
+          <div><span class="op-tag op-skip">GUARD</span> Verified not owned by ~/.agentkit/state/skill-lock.json</div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn btn-secondary" onclick="closeAdoptSheet()">Cancel</button>
+      <button class="btn btn-danger-solid" onclick="confirmDelete('${sk.id}')">Move to Trash</button>
+    </div>
+  `;
+  document.getElementById('adoptSheetBackdrop').classList.add('open');
+}
+
+function confirmDelete(skillId) {
+  const idx = state.skills.findIndex(s => s.id === skillId);
+  if (idx === -1) return;
+  const name = state.skills[idx].name;
+  state.skills.splice(idx, 1);
+  const remaining = getFilteredSkills();
+  state.selectedId = remaining[0] ? remaining[0].id : (state.skills[0] ? state.skills[0].id : null);
+  state.detailTab = 'overview';
+  closeAdoptSheet();
+  renderAll();
+  showToast(`Moved "${name}" to macOS Trash · Symlinks cleaned up`);
+}
+
+function bumpPatch(ver) {
+  const parts = String(ver || '1.0.0').split('.').map(Number);
+  if (parts.length === 3 && parts.every(n => !isNaN(n))) return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+  return '1.0.1';
+}
+
+function saveSnapshot(skillId) {
+  const sk = state.skills.find(s => s.id === skillId);
+  if (!sk || sk.owner !== 'skillx') return;
+  const ver = (document.getElementById('snapVer').value || bumpPatch(sk.version)).replace(/^v/, '').trim();
+  const msg = (document.getElementById('snapMsg').value || 'Manual snapshot').trim();
+  const commit = Math.random().toString(16).slice(2, 9);
+  sk.version = ver;
+  sk.history = sk.history || [];
+  sk.history.unshift({ ver, commit, date: 'Just now', msg });
+  renderAll();
+  showToast(`Saved snapshot v${ver} (#${commit}) in ~/.skillx/library Git repo`);
+}
+
+function restoreSnapshot(skillId, histIdx) {
+  const sk = state.skills.find(s => s.id === skillId);
+  if (!sk || !sk.history || !sk.history[histIdx]) return;
+  const target = sk.history[histIdx];
+  const commit = Math.random().toString(16).slice(2, 9);
+  sk.version = target.ver;
+  sk.history.unshift({ ver: target.ver, commit, date: 'Just now', msg: `Restored from v${target.ver} (#${target.commit})` });
+  renderAll();
+  showToast(`Restored "${sk.name}" to v${target.ver} · All mounted symlinks updated`);
+}
+
+function toggleMount(skillId, agentId) {
+  const sk = state.skills.find(s => s.id === skillId);
+  if (!sk) return;
+  if (sk.owner === 'unmanaged') {
+    openAdoptSheet(skillId);
+    return;
+  }
+  if (sk.owner !== 'skillx') return;
+  const cur = sk.mounts[agentId];
+  if (cur && cur.state !== 'none') {
+    sk.mounts[agentId] = { state: 'none' };
+    showToast(`Unmounted symlink for "${sk.name}" from ${AGENTS.find(a => a.id === agentId).name}`);
+  } else {
+    sk.mounts[agentId] = { state: 'symlink', hash: 'canonical', updated: 'Just now' };
+    showToast(`Mounted symlink for "${sk.name}" into ${AGENTS.find(a => a.id === agentId).name}`);
+  }
+  renderAll();
+}
+
+function switchProfile(profileName) {
+  state.profile = profileName;
+  document.getElementById('profileSelect').value = profileName;
+  const map = PROFILES[profileName];
+  state.skills.filter(s => s.owner === 'skillx').forEach(sk => {
+    AGENTS.forEach(a => {
+      const activeList = map[a.id] || [];
+      sk.mounts[a.id] = activeList.includes(sk.id)
+        ? { state: 'symlink', hash: 'canonical', updated: 'Profile sync' }
+        : { state: 'none' };
+    });
+  });
+  renderAll();
+  showToast(`Profile "${profileName}" applied · SkillX symlinks updated · 105 ak skills untouched`);
+}
+
+function setNav(nav) {
+  state.nav = nav;
+  if (nav !== 'budget') {
+    const filtered = getFilteredSkills();
+    if (filtered.length > 0 && !filtered.some(s => s.id === state.selectedId)) {
+      state.selectedId = filtered[0].id;
+      state.detailTab = 'overview';
+    }
+  }
+  renderAll();
+}
+
+function selectSkill(id) {
+  state.selectedId = id;
+  state.selectedFile = null;
+  if (state.nav === 'budget') state.nav = 'all';
+  state.detailTab = 'overview';
+  renderAll();
+}
+
+function selectSkillFile(path) {
+  state.selectedFile = path;
+  renderDetail();
+}
+
+function toggleTreeDir(key) {
+  state.collapsedDirs[key] = !state.collapsedDirs[key];
+  renderDetail();
+}
+
+function buildFileTree(files) {
+  const root = { dirs: {}, files: [] };
+  files.forEach(f => {
+    const parts = f.path.split('/');
+    let cur = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const seg = parts[i];
+      if (!cur.dirs[seg]) cur.dirs[seg] = { dirs: {}, files: [] };
+      cur = cur.dirs[seg];
+    }
+    cur.files.push({ name: parts[parts.length - 1], fullPath: f.path, size: f.size });
+  });
+  return root;
+}
+
+function renderDirectoryTreeHTML(sk, activePath) {
+  const rootTree = buildFileTree(sk.files);
+  const rootKey = sk.id + ':/';
+  const rootOpen = !state.collapsedDirs[rootKey];
+  const chev = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>';
+
+  function walk(node, prefix, depth) {
+    let out = '';
+    // Folders first (alphabetical), like macOS Finder / Xcode Navigator
+    Object.keys(node.dirs).sort().forEach(dirName => {
+      const dirPath = prefix ? `${prefix}/${dirName}` : dirName;
+      const dirKey = `${sk.id}:${dirPath}`;
+      const isOpen = !state.collapsedDirs[dirKey];
+      out += `
+        <button class="tree-folder-row" role="treeitem" aria-expanded="${isOpen}" style="padding-left:${8 + depth * 14}px;" onclick="toggleTreeDir('${dirKey}')">
+          <span class="tree-chevron ${isOpen ? 'open' : ''}">${chev}</span>
+          <span style="color:var(--accent);display:inline-flex;">${icons.folder}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dirName}</span>
+        </button>`;
+      if (isOpen) out += walk(node.dirs[dirName], dirPath, depth + 1);
+    });
+
+    // Files next (SKILL.md pinned first)
+    const sortedFiles = [...node.files].sort((a, b) => {
+      if (a.name === 'SKILL.md') return -1;
+      if (b.name === 'SKILL.md') return 1;
+      return a.name.localeCompare(b.name);
+    });
+    sortedFiles.forEach(f => {
+      const scr = f.name.endsWith('.py') || f.name.endsWith('.sh');
+      out += `
+        <button class="file-row ${activePath === f.fullPath ? 'active' : ''}" role="treeitem" style="padding-left:${22 + depth * 14}px;" onclick="selectSkillFile('${f.fullPath}')">
+          <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            ${icons.file}
+            <span style="overflow:hidden;text-overflow:ellipsis;">${f.name}</span>
+          </span>
+          ${scr ? '<span class="script-tag">exec</span>' : `<span style="color:var(--text-tertiary);font-size:10px;flex-shrink:0;">${f.size}</span>`}
+        </button>`;
+    });
+    return out;
+  }
+
+  return `
+    <button class="tree-folder-row" role="treeitem" aria-expanded="${rootOpen}" style="padding-left:6px;font-weight:600;" onclick="toggleTreeDir('${rootKey}')">
+      <span class="tree-chevron ${rootOpen ? 'open' : ''}">${chev}</span>
+      <span style="color:var(--text-secondary);display:inline-flex;">${icons.folder}</span>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${sk.name}/</span>
+    </button>
+    ${rootOpen ? walk(rootTree, '', 1) : ''}
+  `;
+}
+
+function setFileMode(mode) {
+  state.fileMode = mode;
+  renderDetail();
+}
+
+function getFilePreviewSource(sk, file) {
+  if (file.path === 'SKILL.md') {
+    return `---\nname: ${sk.name}\ndescription: "${sk.description}"\nlicense: ${sk.license}\nmetadata:\n  version: "${sk.version}"\n---\n\n# ${sk.name}\n\n## Instructions\n1. Inspect workspace state before executing actions.\n2. Keep output concise and grounded in file evidence.\n3. Check scripts/ or references/ only when activated.`;
+  }
+  if (file.path.endsWith('.py')) {
+    return `#!/usr/bin/env python3\n"""Bundled helper script for ${sk.name}."""\nimport argparse\nimport sys\n\ndef main() -> int:\n    parser = argparse.ArgumentParser(description="${sk.name} helper")\n    parser.add_argument("--dry-run", action="store_true")\n    args = parser.parse_args()\n    print(f"Running ${file.path} (dry_run={args.dry_run})")\n    return 0\n\nif __name__ == "__main__":\n    sys.exit(main())`;
+  }
+  if (file.path.endsWith('.json')) {
+    return `{\n  "preset": "studio-soft",\n  "exposure": 1.15,\n  "environment": "neutral-mac",\n  "shadows": true\n}`;
+  }
+  return `# ${file.path}\n\nDetailed reference guide for **${sk.name}**.\nLoaded lazily by the agent only after activation.`;
+}
+
+function jumpToSkill(id, tab = 'overview') {
+  state.nav = 'all';
+  state.selectedId = id;
+  state.detailTab = tab;
+  renderAll();
+}
+
+function setDetailTab(tab) {
+  state.detailTab = tab;
+  renderDetail();
+}
+
+function jumpPreset(mode) {
+  document.getElementById('menuBarPopover').classList.remove('open');
+  if (mode === 'drifted') { state.nav = 'drifted'; state.selectedId = 'plannotator-review'; state.detailTab = 'diff'; }
+  else if (mode === 'ak') { state.nav = 'ak'; state.selectedId = 'ak-brainstorm'; state.detailTab = 'overview'; }
+  else if (mode === 'managed') { state.nav = 'managed'; state.selectedId = 'clockify'; state.detailTab = 'overview'; }
+  else if (mode === 'budget') { state.nav = 'budget'; }
+  renderAll();
+}
+
+function toggleMenuBar() {
+  renderMenuBar();
+  document.getElementById('menuBarPopover').classList.toggle('open');
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeBtn').textContent = next === 'dark' ? 'Switch to Light' : 'Switch to Dark';
+}
+
+function simulateRescan() {
+  showToast('Rescanned 7 agent directories (166 unique skills · 105 ak protected)');
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.innerHTML = `<span class="live-dot"></span><span>${msg}</span>`;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderAll() {
+  renderSidebar();
+  renderList();
+  renderDetail();
+  renderMenuBar();
+}
+
+// Event bindings
+document.getElementById('searchInput').addEventListener('input', e => {
+  state.search = e.target.value;
+  renderList();
+});
+
+document.getElementById('profileSelect').addEventListener('change', e => switchProfile(e.target.value));
+
+document.querySelectorAll('#filterBar .chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#filterBar .chip').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.chip = btn.dataset.chip;
+    renderList();
+  });
+});
+
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    document.getElementById('searchInput').focus();
+  } else if (e.key === 'Escape') {
+    closeAdoptSheet();
+    document.getElementById('menuBarPopover').classList.remove('open');
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (document.activeElement === document.getElementById('searchInput')) return;
+    const list = getFilteredSkills();
+    if (!list.length) return;
+    const idx = list.findIndex(s => s.id === state.selectedId);
+    const next = e.key === 'ArrowDown' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+    if (next !== idx && list[next]) {
+      e.preventDefault();
+      selectSkill(list[next].id);
+    }
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>
