@@ -111,6 +111,17 @@ public enum OwnershipTier: Hashable, Sendable, Codable {
         return false
     }
 
+    public var isBuiltin: Bool {
+        if case .externalBuiltin = self { return true }
+        return false
+    }
+
+    /// External tiers whose copies are managed by upstream runtimes (`ak` or `.system`/`builtin`)
+    /// and have no actionable diff/sync workflow in SkillX.
+    public var skipsDriftTracking: Bool {
+        isAgentKit || isBuiltin
+    }
+
     public var isSkillXManaged: Bool {
         if case .skillXLibrary = self { return true }
         return false

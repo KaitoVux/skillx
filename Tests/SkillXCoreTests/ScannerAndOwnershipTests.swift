@@ -394,8 +394,34 @@ struct ScannerAndOwnershipTests {
 
         let ak = try #require(scan.skills.first { $0.name.rawValue == "ak-agentkit" })
         #expect(ak.ownership.isAgentKit)
+        #expect(ak.ownership.skipsDriftTracking)
         #expect(!ak.isDrifted)
         #expect(ak.differingSiblingFiles.isEmpty)
         #expect(!ak.healthFindings.contains { $0.code == "content.drifted" })
+    }
+
+    @Test("System Built-in skills skip drift tracking even when copies differ across agents")
+    func builtinSkillsSkipDriftTracking() throws {
+        let home = try makeTempHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        let paths = SkillXPaths(homeDirectory: home)
+        let codexSystem = home.appendingPathComponent(".codex/skills/.system/skill-creator", isDirectory: true)
+        let codexDirect = home.appendingPathComponent(".codex/skills/skill-creator", isDirectory: true)
+
+        try writeText("---\nname: skill-creator\ndescription: Codex built-in\n---\ncodex version", to: codexSystem.appendingPathComponent("SKILL.md"))
+        try writeText("---\nname: skill-creator\ndescription: Another copy\n---\nclaude version", to: codexDirect.appendingPathComponent("SKILL.md"))
+
+        let scanner = DirectoryScanner(paths: paths)
+        let scan = scanner.scan(targets: [
+            AgentTarget(id: "codex", displayName: "Codex", skillsPath: "~/.codex/skills")
+        ])
+
+        let builtin = try #require(scan.skills.first { $0.name.rawValue == "skill-creator" })
+        #expect(builtin.ownership.isBuiltin)
+        #expect(builtin.ownership.skipsDriftTracking)
+        #expect(!builtin.isDrifted)
+        #expect(builtin.differingSiblingFiles.isEmpty)
+        #expect(!builtin.healthFindings.contains { $0.code == "content.drifted" })
     }
 }

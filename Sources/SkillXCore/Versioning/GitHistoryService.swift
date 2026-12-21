@@ -67,6 +67,7 @@ public actor GitHistoryService {
     public let paths: SkillXPaths
     private let parser = FrontmatterParser()
     private let driftAnalyzer = DriftAnalyzer()
+    private var cachedGitAvailable: Bool?
 
     /// Strict `.gitignore` ensuring live `.env` credentials and keys are NEVER committed (Red-Team F1).
     public static let strictGitIgnore = """
@@ -96,14 +97,26 @@ public actor GitHistoryService {
     // MARK: - Availability Check
 
     /// Checks whether `/usr/bin/git` and macOS Command Line Tools are functional without triggering GUI install prompts.
-    public func isGitAvailable() -> Bool {
+    /// Caches positive availability for the actor lifetime so browsing History does not respawn `xcode-select`/`git --version`.
+    public func isGitAvailable(forceRefresh: Bool = false) -> Bool {
+        if !forceRefresh, cachedGitAvailable == true {
+            return true
+        }
         let fm = FileManager.default
-        guard fm.isExecutableFile(atPath: "/usr/bin/git") else { return false }
+        guard fm.isExecutableFile(atPath: "/usr/bin/git") else {
+            cachedGitAvailable = false
+            return false
+        }
         // `xcode-select -p` exits 0 when CLT or Xcode is configured; prevents `/usr/bin/git` shim dialog
         let clt = runProcess(executable: "/usr/bin/xcode-select", arguments: ["-p"], cwd: nil)
-        guard clt.exitCode == 0 else { return false }
+        guard clt.exitCode == 0 else {
+            cachedGitAvailable = false
+            return false
+        }
         let ver = runProcess(executable: "/usr/bin/git", arguments: ["--version"], cwd: nil)
-        return ver.exitCode == 0
+        let ok = ver.exitCode == 0
+        cachedGitAvailable = ok
+        return ok
     }
 
     /// Initializes `~/.skillx/library/.git` and ensures `.gitignore` is written and committed.

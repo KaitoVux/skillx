@@ -183,9 +183,9 @@ public struct DirectoryScanner: Sendable {
             let description = primaryFrontmatter?.description ?? ""
             let version = primaryFrontmatter?.version
 
-            // Skip drift tracking for AgentKit (`ak-*`) skills (managed externally by `ak upgrade`)
+            // Skip drift tracking for AgentKit (`ak-*`) and System Built-in skills (read-only, no sync actions)
             let drift: DriftSummary
-            if recordOwnership.isAgentKit {
+            if recordOwnership.skipsDriftTracking {
                 drift = DriftSummary(isDrifted: false, differingSiblingFiles: [])
             } else {
                 drift = driftAnalyzer.analyzeDrift(
