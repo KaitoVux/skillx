@@ -189,7 +189,11 @@ struct ContextBudgetView: View {
                     Text(b.agentDisplayName)
                         .font(.system(size: 13, weight: .medium))
                     if b.inheritedCount > 0 {
-                        Text("+\(b.inheritedCount) via .agents")
+                        let inheritedIds = store.activeScope.projectWorkspace?.agentTargets.first(where: { $0.id == b.agentId })?.inheritedRootIds ?? ["agents-shared"]
+                        let inheritedLabel = (inheritedIds == ["agents-shared"])
+                            ? "+\(b.inheritedCount) via .agents"
+                            : "+\(b.inheritedCount) inherited"
+                        Text(inheritedLabel)
                             .font(.system(size: 10.5, weight: .medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)

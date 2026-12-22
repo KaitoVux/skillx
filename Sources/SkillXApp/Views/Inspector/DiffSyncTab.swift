@@ -441,6 +441,7 @@ struct SideBySideDiffTableView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
             }
         }
         .background(DesignTokens.surfaceWindow)

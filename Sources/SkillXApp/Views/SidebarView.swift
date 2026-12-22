@@ -34,7 +34,7 @@ struct SidebarView: View {
                                 section: .unmanagedLocal
                             )
                             navButton(
-                                title: "Mounted from Library",
+                                title: "From Library",
                                 symbol: "checkmark.seal",
                                 symbolColor: DesignTokens.statusSynced,
                                 count: store.skillXCount,
@@ -329,11 +329,13 @@ struct SidebarView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .padding(.horizontal, 8)
-                .frame(height: 29)
+                .frame(maxWidth: .infinity, minHeight: 29, maxHeight: 29)
                 .background(DesignTokens.surfaceElevated, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(DesignTokens.borderStrong, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 7))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .disabled(store.isMutationModalOpen)
             .help(store.activeScope.projectWorkspace.map { DesignTokens.shortenHomePath($0.rootPath) } ?? "Global Scope (~/.skillx/library)")
