@@ -59,7 +59,7 @@ struct SkillXCommands: Commands {
             .keyboardShortcut("o", modifiers: .command)
 
             Button("Rescan All Directories") {
-                store.rescan()
+                store.rescan(forceRefreshGlobalSnapshot: true)
             }
             .keyboardShortcut("r", modifiers: .command)
 

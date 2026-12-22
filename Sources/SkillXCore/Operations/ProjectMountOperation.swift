@@ -193,6 +193,9 @@ public struct ProjectMountOperation: Sendable {
               let mode = plan.projectMountMode else {
             throw GuardError.staleDryRunPlan("Plan is not a ProjectMount plan.")
         }
+        guard plan.scopeKey == workspace.scopeKey else {
+            throw GuardError.staleDryRunPlan("Project mount plan belongs to a different workspace.")
+        }
 
         let fm = FileManager.default
         let projectRoot = RootPathValidator.canonicalize(workspace.resolvedRootURL(homeDirectory: paths.homeDirectory))

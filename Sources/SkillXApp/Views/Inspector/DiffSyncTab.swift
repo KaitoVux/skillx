@@ -173,9 +173,10 @@ struct DiffSyncTab: View {
         let canonicalBase = RootPathValidator.canonicalize(baseDir)
         let basePrefix = canonicalBase.path.hasSuffix("/") ? canonicalBase.path : canonicalBase.path + "/"
         let fileURL = canonicalBase.appendingPathComponent(relativePath)
-        let canonicalTarget = RootPathValidator.canonicalize(fileURL)
+        let strict = RootPathValidator.canonicalizeStrict(fileURL)
+        let canonicalTarget = strict.url
 
-        guard canonicalTarget.path.hasPrefix(basePrefix) else {
+        guard strict.fullyResolved, canonicalTarget.path.hasPrefix(basePrefix) else {
             return "<Blocked: symlink escapes skill directory>"
         }
 

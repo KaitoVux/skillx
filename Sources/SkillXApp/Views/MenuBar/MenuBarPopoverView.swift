@@ -168,7 +168,7 @@ struct MenuBarPopoverView: View {
                 .controlSize(.small)
 
                 Button("Rescan") {
-                    store.rescan()
+                    store.rescan(forceRefreshGlobalSnapshot: true)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)

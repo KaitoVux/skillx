@@ -657,8 +657,8 @@ final class AppStore {
 
     // MARK: - Scope Switching & Project Workspace Management
 
-    func switchScope(_ newScope: SkillScope) {
-        guard !isMutationModalOpen else { return }
+    func switchScope(_ newScope: SkillScope, bypassModalGuard: Bool = false) {
+        guard bypassModalGuard || !isMutationModalOpen else { return }
         guard newScope.scopeKey != activeScope.scopeKey else { return }
         if case .project(let ws) = newScope {
             let rootURL = ws.resolvedRootURL(homeDirectory: paths.homeDirectory)
@@ -764,10 +764,13 @@ final class AppStore {
 
     func removeProject(_ workspace: ProjectWorkspace) {
         projectsFile.projects.removeAll { $0.id == workspace.id }
+        if editingProject?.id == workspace.id {
+            editingProject = nil
+        }
         if activeScope.projectWorkspace?.id == workspace.id {
             projectsFile.lastActiveScopeKey = "global"
             try? store.saveProjects(projectsFile)
-            switchScope(.global)
+            switchScope(.global, bypassModalGuard: true)
         } else {
             try? store.saveProjects(projectsFile)
         }

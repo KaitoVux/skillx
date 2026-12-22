@@ -165,8 +165,8 @@ swift run SkillXApp
 | --- | --- | --- |
 | **`SkillXCore`** | [`Sources/SkillXCore/`](Sources/SkillXCore) | Pure Swift 6 library (zero SwiftUI imports): domain models, `RootPathValidator`, `FrontmatterParser`, `OwnershipDetector` pipeline, `DirectoryScanner`, `DriftAnalyzer`, `TokenEstimator`, `FSEventsWatcher`, `OperationCoordinator`, `PreflightGuard`, safe filesystem operations, and `GitHistoryService`. |
 | **`SkillXApp`** | [`Sources/SkillXApp/`](Sources/SkillXApp) | Native macOS SwiftUI app: 3-column `NavigationSplitView`, brand icons, Inspector tabs, Context Budget dashboard, Dry-Run sheets, `MenuBarExtra`, and `Settings`. |
-| **`SkillXCoreTests`** | [`Tests/SkillXCoreTests/`](Tests/SkillXCoreTests) | 23 Swift Testing checks covering path safety, fail-closed lockfiles, reverse-symlink guards, `.env` exclusion, Git rollback, Codex shared-root inheritance, and zero-conflict SHA-256 invariance. |
-| **Design Docs** | [`docs/`](docs) | [UI/UX Design Spec](docs/ui-ux-design-spec.md) and [Interactive HTML Prototype](docs/ui-ux-prototype.html). |
+| **`SkillXCoreTests`** | [`Tests/SkillXCoreTests/`](Tests/SkillXCoreTests) | 49 Swift Testing checks covering path safety, POSIX symlink traversal guards, fail-closed global & project lockfiles, reverse-symlink guards, `.env` exclusion, Git worktree `info/exclude`, Git rollback, Codex shared-root inheritance, Effective Total budget, and zero-conflict SHA-256 invariance. |
+| **Design Docs** | [`docs/`](docs) | [UI/UX Design Spec](docs/ui-ux-design-spec.md), [Global Prototype](docs/ui-ux-prototype.html), and [Project-Scope Prototype](docs/ui-ux-prototype-project-scope.html). |
 
 ---
 

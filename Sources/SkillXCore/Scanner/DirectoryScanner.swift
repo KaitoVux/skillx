@@ -695,8 +695,9 @@ public struct DirectoryScanner: Sendable {
                 let mode = st.st_mode & S_IFMT
 
                 if mode == S_IFLNK {
-                    let resolved = RootPathValidator.canonicalize(url)
-                    let escapes = resolved.path != canonicalRoot.path && !resolved.path.hasPrefix(canonicalRootPrefix)
+                    let strict = RootPathValidator.canonicalizeStrict(url)
+                    let resolved = strict.url
+                    let escapes = !strict.fullyResolved || (resolved.path != canonicalRoot.path && !resolved.path.hasPrefix(canonicalRootPrefix))
                     var targetSize = Int64(st.st_size)
                     var targetExec = false
                     if !escapes {

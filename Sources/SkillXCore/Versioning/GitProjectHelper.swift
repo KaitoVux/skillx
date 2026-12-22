@@ -205,7 +205,13 @@ public struct GitProjectHelper: Sendable {
                 stdinData: Data(stdinString.utf8),
                 timeoutSeconds: timeoutSeconds
             )
-            // Note: `git check-ignore` exits 1 when none of the paths are ignored (normal, not an error)
+            // `git check-ignore` exits 0 (some ignored) or 1 (none ignored); timeout or other exit codes -> .unknown (Review PR#2 #2)
+            guard ignoreResult.completed && (ignoreResult.exitCode == 0 || ignoreResult.exitCode == 1) else {
+                for projRel in relativePaths where states[projRel] == nil {
+                    states[projRel] = .unknown
+                }
+                return states
+            }
             let ignoredSet = Set(parseNulSeparated(ignoreResult.stdout))
             for projRel in relativePaths where states[projRel] == nil {
                 if let anchored = repoRelByProjectRel[projRel] {
@@ -480,55 +486,86 @@ public struct GitProjectHelper: Sendable {
         let sem = DispatchSemaphore(value: 0)
         proc.terminationHandler = { _ in sem.signal() }
 
-        // Accumulate stdout/stderr via non-blocking kernel readabilityHandler so large outputs
-        // never deadlock pipes and never starve GCD thread pools (Review C2).
-        let stdoutLock = OSAllocatedUnfairLock(initialState: Data())
+        // Track EOF on stdout & stderr via DispatchGroup so every byte is drained in exact order
+        // before returning, without racing `readDataToEndOfFile()` or crashing on concurrent close (Review PR#2 #2).
+        struct PipeCollectorState {
+            var stdout = Data()
+            var stdoutClosed = false
+            var stderrClosed = false
+        }
+        let collectorLock = OSAllocatedUnfairLock(initialState: PipeCollectorState())
+        let eofGroup = DispatchGroup()
+        eofGroup.enter() // stdout
+        eofGroup.enter() // stderr
+
         outPipe.fileHandleForReading.readabilityHandler = { handle in
             let chunk = handle.availableData
             if chunk.isEmpty {
                 handle.readabilityHandler = nil
+                let shouldLeave = collectorLock.withLock { state -> Bool in
+                    guard !state.stdoutClosed else { return false }
+                    state.stdoutClosed = true
+                    return true
+                }
+                if shouldLeave { eofGroup.leave() }
             } else {
-                stdoutLock.withLock { $0.append(chunk) }
+                collectorLock.withLock { $0.stdout.append(chunk) }
             }
         }
         errPipe.fileHandleForReading.readabilityHandler = { handle in
             if handle.availableData.isEmpty {
                 handle.readabilityHandler = nil
+                let shouldLeave = collectorLock.withLock { state -> Bool in
+                    guard !state.stderrClosed else { return false }
+                    state.stderrClosed = true
+                    return true
+                }
+                if shouldLeave { eofGroup.leave() }
             }
         }
+
+        let deadline = DispatchTime.now() + timeoutSeconds
 
         do {
             try proc.run()
         } catch {
             outPipe.fileHandleForReading.readabilityHandler = nil
             errPipe.fileHandleForReading.readabilityHandler = nil
+            let leaves = collectorLock.withLock { state -> Int in
+                var n = 0
+                if !state.stdoutClosed { state.stdoutClosed = true; n += 1 }
+                if !state.stderrClosed { state.stderrClosed = true; n += 1 }
+                return n
+            }
+            for _ in 0..<leaves { eofGroup.leave() }
             return GitCommandOutput(completed: false, exitCode: -1, stdout: Data())
         }
 
         if let stdinData, let inPipe {
             DispatchQueue.global(qos: .userInitiated).async {
-                inPipe.fileHandleForWriting.write(stdinData)
+                // Throwing Swift API avoids uncatchable ObjC NSFileHandleOperationException on broken pipe
+                try? inPipe.fileHandleForWriting.write(contentsOf: stdinData)
                 try? inPipe.fileHandleForWriting.close()
             }
         }
 
-        let waitResult = sem.wait(timeout: .now() + timeoutSeconds)
-        outPipe.fileHandleForReading.readabilityHandler = nil
-        errPipe.fileHandleForReading.readabilityHandler = nil
-
+        let waitResult = sem.wait(timeout: deadline)
         if waitResult == .timedOut {
             proc.terminate()
-            try? outPipe.fileHandleForReading.close()
-            try? errPipe.fileHandleForReading.close()
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
             return GitCommandOutput(completed: false, exitCode: -1, stdout: Data())
         }
 
-        // Drain any remaining bytes buffered in stdout pipe after child exit (instantaneous on EOF)
-        let tail = outPipe.fileHandleForReading.readDataToEndOfFile()
-        if !tail.isEmpty {
-            stdoutLock.withLock { $0.append(tail) }
+        // Wait for kernel pipe EOF notifications (instantaneous after process exit) so stdout is complete
+        let eofResult = eofGroup.wait(timeout: max(deadline, .now() + 0.5))
+        outPipe.fileHandleForReading.readabilityHandler = nil
+        errPipe.fileHandleForReading.readabilityHandler = nil
+
+        guard eofResult == .success else {
+            return GitCommandOutput(completed: false, exitCode: -1, stdout: Data())
         }
-        let finalStdout = stdoutLock.withLock { $0 }
+        let finalStdout = collectorLock.withLock { $0.stdout }
         return GitCommandOutput(completed: true, exitCode: proc.terminationStatus, stdout: finalStdout)
     }
 

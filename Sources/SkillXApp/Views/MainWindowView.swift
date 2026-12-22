@@ -95,7 +95,7 @@ struct MainWindowView: View {
                     }
 
                     Button {
-                        store.rescan()
+                        store.rescan(forceRefreshGlobalSnapshot: true)
                     } label: {
                         Label("Rescan", systemImage: store.isScanning ? "arrow.trianglehead.2.clockwise.rotate.90" : "arrow.clockwise")
                             .labelStyle(.iconOnly)

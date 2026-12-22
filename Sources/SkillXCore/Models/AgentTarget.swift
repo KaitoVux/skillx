@@ -181,15 +181,15 @@ public struct RootPathValidator: Sendable {
         return canonicalize(URL(fileURLWithPath: trimmed, isDirectory: true))
     }
 
-    /// Resolves symlinks (including dangling symlinks!) and standardizes path without trailing slashes (except `/`).
-    /// Handles dangling symlinks safely by reading `destinationOfSymbolicLink` via `lstat` so escaping
-    /// dangling links like `leak -> ../../../.ssh/future` cannot bypass containment checks (Red-Team F5 / Review #3).
+    /// Resolves symlinks (including dangling symlinks and POSIX `..` after symlink expansion!)
+    /// using a left-to-right component walker that never collapses `..` lexically before
+    /// expanding symlinks (Review PR#2 C1).
     public static func canonicalize(_ url: URL) -> URL {
         canonicalizeInternal(url, maxSymlinkHops: 40).url
     }
 
-    /// Resolves symlinks up to 40 hops (above POSIX `MAXSYMLINKS = 32`) and reports whether hop limit
-    /// was exhausted or the final resolved path is still a symlink, enabling fail-closed security guards.
+    /// Resolves symlinks up to 40 hops (above POSIX `MAXSYMLINKS = 32`) using a strict POSIX
+    /// left-to-right walker and reports `fullyResolved == false` on hop exhaustion or `readlink` failure.
     public static func canonicalizeStrict(_ url: URL) -> (url: URL, fullyResolved: Bool) {
         let res = canonicalizeInternal(url, maxSymlinkHops: 40)
         if !res.fullyResolved {
@@ -203,47 +203,66 @@ public struct RootPathValidator: Sendable {
     }
 
     private static func canonicalizeInternal(_ url: URL, maxSymlinkHops: Int) -> (url: URL, fullyResolved: Bool) {
-        let standardized = url.standardizedFileURL
-        guard maxSymlinkHops > 0 else { return (standardized, false) }
-
         let fm = FileManager.default
-        var current = standardized
-        var trailingComponents: [String] = []
+        let rawPath = url.path
+        var remaining = rawPath
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+        var resolved: [String] = []
+        var hopsLeft = maxSymlinkHops
 
-        // Walk upward using `lstat` so dangling symlinks are detected instead of skipped!
-        while true {
-            var st = stat()
-            if lstat(current.path, &st) == 0 {
-                if (st.st_mode & S_IFMT) == S_IFLNK,
-                   let rawDest = try? fm.destinationOfSymbolicLink(atPath: current.path) {
-                    let parent = current.deletingLastPathComponent()
-                    let targetBase: URL
-                    if rawDest.hasPrefix("/") {
-                        targetBase = URL(fileURLWithPath: rawDest)
-                    } else {
-                        targetBase = parent.appendingPathComponent(rawDest)
-                    }
-                    var combined = targetBase.standardizedFileURL
-                    for component in trailingComponents.reversed() {
-                        combined.appendPathComponent(component)
-                    }
-                    return canonicalizeInternal(combined, maxSymlinkHops: maxSymlinkHops - 1)
+        // Reverse remaining so we can pop from the end in O(1)
+        remaining.reverse()
+
+        while let component = remaining.popLast() {
+            if component.isEmpty || component == "." {
+                continue
+            }
+            if component == ".." {
+                if !resolved.isEmpty {
+                    resolved.removeLast()
                 }
-                break
+                continue
             }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path {
-                break
+
+            let candidatePath = "/" + (resolved + [component]).joined(separator: "/")
+            var st = stat()
+            if lstat(candidatePath, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK {
+                guard hopsLeft > 0 else {
+                    let partial = "/" + (resolved + [component] + remaining.reversed()).joined(separator: "/")
+                    return (URL(fileURLWithPath: partial), false)
+                }
+                hopsLeft -= 1
+
+                guard let rawDest = try? fm.destinationOfSymbolicLink(atPath: candidatePath) else {
+                    let partial = "/" + (resolved + [component] + remaining.reversed()).joined(separator: "/")
+                    return (URL(fileURLWithPath: partial), false)
+                }
+
+                if rawDest.hasPrefix("/") {
+                    resolved.removeAll(keepingCapacity: true)
+                }
+                let destComponents = rawDest
+                    .split(separator: "/", omittingEmptySubsequences: true)
+                    .map(String.init)
+                // Push destination components in reverse order so the first segment is processed next
+                for seg in destComponents.reversed() {
+                    remaining.append(seg)
+                }
+            } else {
+                resolved.append(component)
             }
-            trailingComponents.append(current.lastPathComponent)
-            current = parent
         }
 
-        var resolved = current.resolvingSymlinksInPath().standardizedFileURL
-        for component in trailingComponents.reversed() {
-            resolved.appendPathComponent(component)
+        var finalPath = resolved.isEmpty ? "/" : "/" + resolved.joined(separator: "/")
+        // Match Foundation's `URL.resolvingSymlinksInPath()` macOS normalization for `/private/{var,tmp,etc}`
+        for sysPrefix in ["/private/var", "/private/tmp", "/private/etc"] {
+            if finalPath == sysPrefix || finalPath.hasPrefix(sysPrefix + "/") {
+                finalPath = String(finalPath.dropFirst("/private".count))
+                break
+            }
         }
-        return (resolved.standardizedFileURL, true)
+        return (URL(fileURLWithPath: finalPath), true)
     }
 
     /// Validates a single candidate root path against the denylist and optional peer roots.

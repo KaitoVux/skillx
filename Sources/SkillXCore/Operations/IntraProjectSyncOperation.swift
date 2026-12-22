@@ -222,6 +222,9 @@ public struct IntraProjectSyncOperation: Sendable {
               let mode = plan.projectSyncMode else {
             throw GuardError.staleDryRunPlan("Plan is not an IntraProjectSync plan.")
         }
+        guard plan.scopeKey == workspace.scopeKey else {
+            throw GuardError.staleDryRunPlan("Intra-project sync plan belongs to a different workspace.")
+        }
 
         let fm = FileManager.default
         let projectRoot = RootPathValidator.canonicalize(workspace.resolvedRootURL(homeDirectory: paths.homeDirectory))

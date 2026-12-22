@@ -406,4 +406,45 @@ struct ProjectOperationsTests {
         let snap = PreflightGuard.inspectPath(brokenLib)
         #expect(snap.exists && !snap.isSymlink)
     }
+
+    @Test("Review regression PR#2 C1: POSIX symlink+dotdot (.git/esc/../secret) cannot bypass canonicalizeStrict or buildFileTree")
+    func lexicalDotDotAfterSymlinkBlocked() throws {
+        let (tmp, _, projectA, _, _, paths) = try makeSandbox()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let outsideRoot = tmp.appendingPathComponent("outside", isDirectory: true)
+        let outsideSub = outsideRoot.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideSub, withIntermediateDirectories: true)
+        let outsideSecret = outsideRoot.appendingPathComponent("secret.txt")
+        try "SENSITIVE".write(to: outsideSecret, atomically: true, encoding: .utf8)
+
+        let skillDir = try writeSkill(in: projectA.appendingPathComponent(".agents/skills"), name: "dotdot-attack")
+        let dotGit = skillDir.appendingPathComponent(".git", isDirectory: true)
+        try FileManager.default.createDirectory(at: dotGit, withIntermediateDirectories: true)
+
+        // `.git/esc -> <outside>/sub`, and `leak -> .git/esc/../secret.txt` resolves in POSIX to `<outside>/secret.txt`
+        let fm = FileManager.default
+        try fm.createSymbolicLink(atPath: dotGit.appendingPathComponent("esc").path, withDestinationPath: outsideSub.path)
+        let leakURL = skillDir.appendingPathComponent("leak")
+        try fm.createSymbolicLink(atPath: leakURL.path, withDestinationPath: ".git/esc/../secret.txt")
+
+        let strict = RootPathValidator.canonicalizeStrict(leakURL)
+        #expect(strict.fullyResolved)
+        #expect(strict.url.path == RootPathValidator.canonicalize(outsideSecret).path)
+
+        let ws = ProjectWorkspace(name: "projA", rootPath: projectA.path)
+        let skillName = try SkillName("dotdot-attack")
+        #expect(throws: GuardError.escapingInternalSymlink(skillName: "dotdot-attack", relativePath: "leak")) {
+            _ = try PromoteToLibraryOperation(paths: paths).plan(
+                skillName: skillName,
+                sourceURL: skillDir,
+                workspace: ws,
+                allGlobalTargets: []
+            )
+        }
+
+        let tree = DirectoryScanner(paths: paths).buildFileTree(at: skillDir)
+        let leakNode = try #require(tree.children?.first { $0.name == "leak" })
+        #expect(leakNode.isEscapingSymlink)
+    }
 }
