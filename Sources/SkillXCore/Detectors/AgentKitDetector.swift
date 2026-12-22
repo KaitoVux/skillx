@@ -13,6 +13,7 @@ public struct AgentKitDetector: OwnershipDetector, Sendable {
     private let skillLockPath: URL
     private let skillLockUnreadable: Bool
     private let agentKitInstalled: Bool
+    private let isProjectMode: Bool
 
     private struct PackageInfo: Sendable {
         let identity: String
@@ -58,17 +59,25 @@ public struct AgentKitDetector: OwnershipDetector, Sendable {
         let projections: [Projection]
     }
 
-    public init(paths: SkillXPaths) {
-        self.skillLockPath = paths.agentKitSkillLockFile
+    public init(paths: SkillXPaths, projectRoot: URL? = nil) {
+        let canonicalProject = projectRoot.map { RootPathValidator.canonicalize($0) }
+        self.isProjectMode = (canonicalProject != nil)
+
+        let projectStateDir = canonicalProject?.appendingPathComponent(".agentkit/state", isDirectory: true)
+        let projectLockFile = projectStateDir?.appendingPathComponent("skill-lock.json", isDirectory: false)
+        let projectProjectionsDir = projectStateDir?.appendingPathComponent("skill-projections", isDirectory: true)
+
+        self.skillLockPath = projectLockFile ?? paths.agentKitSkillLockFile
         let fm = FileManager.default
         var errors: [LockfileError] = []
         var pkgMap: [String: PackageInfo] = [:]
         var lockUnreadable = false
 
-        // 1. Parse ~/.agentkit/state/skill-lock.json if present
-        if fm.fileExists(atPath: paths.agentKitSkillLockFile.path) {
+        // 1. Parse skill-lock.json (global in global mode; project-local in project mode)
+        let activeLockFile = projectLockFile ?? paths.agentKitSkillLockFile
+        if fm.fileExists(atPath: activeLockFile.path) {
             do {
-                let data = try Data(contentsOf: paths.agentKitSkillLockFile)
+                let data = try Data(contentsOf: activeLockFile)
                 let decoded = try JSONDecoder().decode(SkillLockFile.self, from: data)
                 for pkg in decoded.packages ?? [] {
                     let kit = pkg.sources?.first?.kit ?? pkg.sources?.first?.owner
@@ -80,13 +89,14 @@ public struct AgentKitDetector: OwnershipDetector, Sendable {
             } catch {
                 lockUnreadable = true
                 errors.append(LockfileError(
-                    path: paths.agentKitSkillLockFile,
+                    path: activeLockFile,
                     message: "Failed to parse AgentKit skill-lock.json: \(error.localizedDescription)"
                 ))
             }
         }
 
-        // 2. Parse and deduplicate ~/.agentkit/state/skill-projections/*.json if present
+        // 2. Parse and deduplicate skill-projections/*.json
+        // In project mode: read project-local projections (fail-closed) + global receipts that match project roots (best-effort)
         struct CandidateReceipt {
             let url: URL
             let rootCanonical: String
@@ -96,10 +106,12 @@ public struct AgentKitDetector: OwnershipDetector, Sendable {
         }
 
         var candidatesByRoot: [String: [CandidateReceipt]] = [:]
-        if fm.fileExists(atPath: paths.agentKitProjectionsDirectory.path) {
+
+        func ingestProjections(from directory: URL, reportErrors: Bool) {
+            guard fm.fileExists(atPath: directory.path) else { return }
             do {
                 let items = try fm.contentsOfDirectory(
-                    at: paths.agentKitProjectionsDirectory,
+                    at: directory,
                     includingPropertiesForKeys: [.contentModificationDateKey],
                     options: [.skipsHiddenFiles]
                 )
@@ -129,18 +141,30 @@ public struct AgentKitDetector: OwnershipDetector, Sendable {
                             )
                         )
                     } catch {
-                        errors.append(LockfileError(
-                            path: item,
-                            message: "Failed to parse AgentKit projection receipt \(item.lastPathComponent): \(error.localizedDescription)"
-                        ))
+                        if reportErrors {
+                            errors.append(LockfileError(
+                                path: item,
+                                message: "Failed to parse AgentKit projection receipt \(item.lastPathComponent): \(error.localizedDescription)"
+                            ))
+                        }
                     }
                 }
             } catch {
-                errors.append(LockfileError(
-                    path: paths.agentKitProjectionsDirectory,
-                    message: "Failed to list AgentKit skill-projections directory: \(error.localizedDescription)"
-                ))
+                if reportErrors {
+                    errors.append(LockfileError(
+                        path: directory,
+                        message: "Failed to list AgentKit skill-projections directory: \(error.localizedDescription)"
+                    ))
+                }
             }
+        }
+
+        if let projectProjectionsDir {
+            ingestProjections(from: projectProjectionsDir, reportErrors: true)
+            // Also consult global projection receipts targeting this project's canonical roots (don't trip project lock on unrelated global receipt errors)
+            ingestProjections(from: paths.agentKitProjectionsDirectory, reportErrors: false)
+        } else {
+            ingestProjections(from: paths.agentKitProjectionsDirectory, reportErrors: true)
         }
 
         // Deduplicate multiple receipts for the same target root:
@@ -165,7 +189,11 @@ public struct AgentKitDetector: OwnershipDetector, Sendable {
         self.receiptsByCanonicalRoot = selectedReceipts
         self.lockfileErrors = errors
         self.skillLockUnreadable = lockUnreadable
-        self.agentKitInstalled = fm.fileExists(atPath: paths.agentKitStateDirectory.path)
+        if let projectStateDir {
+            self.agentKitInstalled = fm.fileExists(atPath: projectStateDir.path)
+        } else {
+            self.agentKitInstalled = fm.fileExists(atPath: paths.agentKitStateDirectory.path)
+        }
     }
 
     public func classify(_ context: OwnershipContext) -> DetectionResult {

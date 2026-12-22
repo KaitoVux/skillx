@@ -25,10 +25,34 @@ public final class FSEventsWatcher: @unchecked Sendable {
         }
     }
 
+    public struct ProjectWatchFilter: Equatable, Sendable {
+        public let canonicalProjectRoot: String
+        public let allowedRelativePrefixes: [String]
+        public let lockfileRelativePaths: [String]
+
+        public init(
+            canonicalProjectRoot: String,
+            allowedRelativePrefixes: [String],
+            lockfileRelativePaths: [String] = ["skills-lock.json", ".agentkit/state"]
+        ) {
+            let clean = canonicalProjectRoot.hasSuffix("/") && canonicalProjectRoot.count > 1
+                ? String(canonicalProjectRoot.dropLast())
+                : canonicalProjectRoot
+            self.canonicalProjectRoot = clean
+            self.allowedRelativePrefixes = allowedRelativePrefixes.map {
+                $0.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            }
+            self.lockfileRelativePaths = lockfileRelativePaths.map {
+                $0.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            }
+        }
+    }
+
     private struct State {
         var stream: FSEventStreamRef?
         var watchedPaths: [String] = []
         var agentsDirCanonical: String?
+        var projectFilter: ProjectWatchFilter?
         var pendingPaths: Set<String> = []
         var debounceWorkItem: DispatchWorkItem?
         var pauseCount: Int = 0
@@ -53,7 +77,8 @@ public final class FSEventsWatcher: @unchecked Sendable {
     /// Starts watching `paths` and returns an `AsyncStream` of debounced event batches.
     public func start(
         watching paths: [URL],
-        agentsDirectory: URL? = nil
+        agentsDirectory: URL? = nil,
+        projectFilter: ProjectWatchFilter? = nil
     ) -> AsyncStream<EventBatch> {
         stop()
 
@@ -65,6 +90,7 @@ public final class FSEventsWatcher: @unchecked Sendable {
                 state.isStopped = false
                 state.watchedPaths = normalized
                 state.agentsDirCanonical = agentsCanonical
+                state.projectFilter = projectFilter
                 state.continuation = continuation
             }
             continuation.onTermination = { [weak self] _ in
@@ -78,16 +104,29 @@ public final class FSEventsWatcher: @unchecked Sendable {
 
     /// Dynamically rebinds watched paths (serialized on `queue` to avoid start/stop races).
     public func updateWatchedPaths(_ paths: [URL], agentsDirectory: URL? = nil) {
+        rebindScope(paths: paths, agentsDirectory: agentsDirectory, projectFilter: nil)
+    }
+
+    /// Atomically rebinds scope watch paths & filters, cancelling pending debounced events
+    /// from the previous scope so stale events never leak across scope switches (Red-Team F4).
+    public func rebindScope(
+        paths: [URL],
+        agentsDirectory: URL?,
+        projectFilter: ProjectWatchFilter?
+    ) {
         let normalized = Self.existingCanonicalPaths(from: paths)
         let agentsCanonical = agentsDirectory.map { RootPathValidator.canonicalize($0).path }
-        let shouldRebuild = lock.withLockUnchecked { state -> Bool in
-            guard !state.isStopped else { return false }
+        let (shouldRebuild, oldWorkItem) = lock.withLockUnchecked { state -> (Bool, DispatchWorkItem?) in
+            guard !state.isStopped else { return (false, nil) }
+            let pending = state.debounceWorkItem
+            state.debounceWorkItem = nil
+            state.pendingPaths.removeAll()
             state.watchedPaths = normalized
-            if let agentsCanonical {
-                state.agentsDirCanonical = agentsCanonical
-            }
-            return true
+            state.agentsDirCanonical = agentsCanonical
+            state.projectFilter = projectFilter
+            return (true, pending)
         }
+        oldWorkItem?.cancel()
         if shouldRebuild {
             queue.async { [weak self] in
                 self?.rebuildStreamOnQueue(paths: normalized)
@@ -214,7 +253,11 @@ public final class FSEventsWatcher: @unchecked Sendable {
         let hasRelevant = lock.withLockUnchecked { state -> Bool in
             if state.isStopped { return false }
             let relevant = paths.filter { path in
-                Self.isRelevantEventPath(path, agentsDirCanonical: state.agentsDirCanonical)
+                Self.isRelevantEventPath(
+                    path,
+                    agentsDirCanonical: state.agentsDirCanonical,
+                    projectFilter: state.projectFilter
+                )
             }
             guard !relevant.isEmpty else { return false }
             if state.pauseCount > 0 || now < state.suppressUntil {
@@ -255,12 +298,36 @@ public final class FSEventsWatcher: @unchecked Sendable {
 
     // MARK: - Path Filtering (Red-Team F10)
 
-    public static func isRelevantEventPath(_ path: String, agentsDirCanonical: String?) -> Bool {
+    public static func isRelevantEventPath(
+        _ path: String,
+        agentsDirCanonical: String?,
+        projectFilter: ProjectWatchFilter? = nil
+    ) -> Bool {
         if path.contains("/.git/") || path.hasSuffix("/.git") {
             return false
         }
         if path.hasSuffix("/.DS_Store") || path.contains("/.staging-") {
             return false
+        }
+        if let projectFilter {
+            let rootPrefix = projectFilter.canonicalProjectRoot + "/"
+            if path == projectFilter.canonicalProjectRoot {
+                return false
+            }
+            if path.hasPrefix(rootPrefix) {
+                let rel = String(path.dropFirst(rootPrefix.count))
+                for prefix in projectFilter.allowedRelativePrefixes {
+                    if rel == prefix || rel.hasPrefix(prefix + "/") {
+                        return true
+                    }
+                }
+                for lockRel in projectFilter.lockfileRelativePaths {
+                    if rel == lockRel || rel.hasPrefix(lockRel + "/") {
+                        return true
+                    }
+                }
+                return false
+            }
         }
         if let agentsDir = agentsDirCanonical {
             let cleanAgents = agentsDir.hasSuffix("/") ? String(agentsDir.dropLast()) : agentsDir

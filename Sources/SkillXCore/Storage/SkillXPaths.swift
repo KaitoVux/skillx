@@ -39,6 +39,10 @@ public struct SkillXPaths: Hashable, Sendable {
         skillxRoot.appendingPathComponent("settings.json", isDirectory: false)
     }
 
+    public var projectsFile: URL {
+        skillxRoot.appendingPathComponent("projects.json", isDirectory: false)
+    }
+
     // External read-only manager lockfiles
     public var agentKitStateDirectory: URL {
         homeDirectory.appendingPathComponent(".agentkit/state", isDirectory: true)
@@ -139,6 +143,24 @@ public struct SettingsAndProfileStore: Sendable {
     public func saveProfiles(_ profilesFile: SkillXProfilesFile) throws {
         try paths.ensureDirectories()
         try writeAtomicJSON(profilesFile, to: paths.profilesFile)
+    }
+
+    // MARK: Projects
+
+    public func loadProjects() throws -> SkillXProjectsFile {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: paths.projectsFile.path) else {
+            return SkillXProjectsFile.empty()
+        }
+        let data = try Data(contentsOf: paths.projectsFile)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(SkillXProjectsFile.self, from: data)
+    }
+
+    public func saveProjects(_ projectsFile: SkillXProjectsFile) throws {
+        try paths.ensureDirectories()
+        try writeAtomicJSON(projectsFile, to: paths.projectsFile)
     }
 
     // MARK: Atomic 0600 Write

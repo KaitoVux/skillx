@@ -246,6 +246,259 @@ public struct SafeDeleteOperation: Sendable {
         }
     }
 
+    // MARK: - Project-Scope Isolated Safe Delete (Red-Team S1 / F2)
+
+    /// Plans deleting a skill strictly inside `workspace`'s verified agent roots.
+    /// NEVER touches `~/.skillx/library/<skillName>`, global agent roots, or other projects.
+    public func planProjectDelete(
+        skillName: SkillName,
+        workspace: ProjectWorkspace
+    ) throws -> DryRunPlan {
+        let fm = FileManager.default
+        let projectRoot = RootPathValidator.canonicalize(workspace.resolvedRootURL(homeDirectory: paths.homeDirectory))
+        let projectPrefix = projectRoot.path.hasSuffix("/") ? projectRoot.path : projectRoot.path + "/"
+        let canonLib = RootPathValidator.canonicalize(
+            paths.libraryDirectory.appendingPathComponent(skillName.rawValue, isDirectory: true)
+        ).path
+
+        var candidatePaths: [URL] = []
+        var preconditions: [TargetMountPrecondition] = []
+        var steps: [DryRunStep] = []
+        var sensitiveFiles: Set<String> = []
+        var realDirsToTrash: [URL] = []
+        var symlinksToUnlink: [URL] = []
+        var personalLibraryRelPathsToUnexclude: [String] = []
+        var seenPaths = Set<String>()
+
+        // 1. Direct `<verifiedProjectAgentRoot>/<skillName>` matches across ALL project targets (including disabled ones)
+        var verifiedRoots: [(target: ProjectAgentTarget, rootURL: URL)] = []
+        for target in workspace.agentTargets {
+            guard let validatedRel = try? RootPathValidator.validateProjectRelativeSkillsPath(target.relativeSkillsPath) else {
+                continue
+            }
+            let unresolvedRoot = projectRoot.appendingPathComponent(validatedRel, isDirectory: true)
+            guard fm.fileExists(atPath: unresolvedRoot.path),
+                  let verifiedRoot = try? PreflightGuard.verifyProjectAgentRoot(unresolvedRoot, inside: projectRoot) else {
+                continue
+            }
+            verifiedRoots.append((target, verifiedRoot))
+
+            let directURL = verifiedRoot.appendingPathComponent(skillName.rawValue, isDirectory: true)
+            let directSnap = PreflightGuard.inspectPath(directURL)
+            if directSnap.exists && seenPaths.insert(directURL.path).inserted {
+                candidatePaths.append(directURL)
+                let treeHash = directSnap.isSymlink ? nil : driftAnalyzer.computeDirectoryManifest(at: directURL).treeHash
+                preconditions.append(TargetMountPrecondition(
+                    agentId: target.id,
+                    targetPath: directURL,
+                    expectedExists: true,
+                    expectedIsSymlink: directSnap.isSymlink,
+                    expectedSymlinkDestination: directSnap.symlinkDestination,
+                    expectedTreeHash: treeHash
+                ))
+                if directSnap.isSymlink {
+                    symlinksToUnlink.append(directURL)
+                    if RootPathValidator.canonicalize(directURL).path == canonLib,
+                       directURL.path.hasPrefix(projectPrefix) {
+                        personalLibraryRelPathsToUnexclude.append(String(directURL.path.dropFirst(projectPrefix.count)))
+                    }
+                } else {
+                    realDirsToTrash.append(directURL)
+                    sensitiveFiles.formUnion(Self.collectSensitiveFiles(in: directURL))
+                }
+            }
+        }
+
+        // 2. Second pass: find any intra-project symlink pointing to doomed real dirs inside THIS project
+        //    (NEVER includes `canonLib` in doomedCanonicalTargets — Red-Team F2!)
+        var doomedCanonicalTargets = Set<String>()
+        for dir in realDirsToTrash {
+            doomedCanonicalTargets.insert(RootPathValidator.canonicalize(dir).path)
+        }
+
+        if !doomedCanonicalTargets.isEmpty {
+            for (target, verifiedRoot) in verifiedRoots {
+                guard let entries = try? fm.contentsOfDirectory(at: verifiedRoot, includingPropertiesForKeys: nil, options: []) else {
+                    continue
+                }
+                for entry in entries where !seenPaths.contains(entry.path) {
+                    let snap = PreflightGuard.inspectPath(entry)
+                    guard snap.exists && snap.isSymlink else { continue }
+                    let resolved = RootPathValidator.canonicalize(entry).path
+                    if doomedCanonicalTargets.contains(resolved), seenPaths.insert(entry.path).inserted {
+                        candidatePaths.append(entry)
+                        preconditions.append(TargetMountPrecondition(
+                            agentId: target.id,
+                            targetPath: entry,
+                            expectedExists: true,
+                            expectedIsSymlink: true,
+                            expectedSymlinkDestination: snap.symlinkDestination
+                        ))
+                        symlinksToUnlink.append(entry)
+                    }
+                }
+            }
+        }
+
+        // 3. Fail-closed project ownership guard across ALL candidate paths (including intra-project dependent links!)
+        try guardChecker.verifyMutableInProject(
+            skillName: skillName,
+            workspace: workspace,
+            candidatePaths: candidatePaths
+        )
+
+        // 4. Inspect Git tracking state for warnings
+        let isGitRepo = GitProjectHelper.resolveRepository(for: projectRoot) != nil
+        let relPaths = candidatePaths.compactMap { url -> String? in
+            guard url.path.hasPrefix(projectPrefix) else { return nil }
+            return String(url.path.dropFirst(projectPrefix.count))
+        }
+        let gitStates = isGitRepo
+            ? GitProjectHelper.inspectGitStates(projectRoot: projectRoot, relativePaths: relPaths)
+            : [:]
+        let trackedPaths = relPaths.filter { gitStates[$0] == .tracked }.sorted()
+
+        steps.append(DryRunStep(
+            kind: .guardVerified,
+            summary: "Scoped to project '\(workspace.name)'. ~/.skillx/library/\(skillName.rawValue) and Global mounts will NOT be touched."
+        ))
+
+        if !trackedPaths.isEmpty {
+            steps.append(DryRunStep(
+                kind: .gitTrackedWarning,
+                summary: "Removing Git-tracked project path(s): \(trackedPaths.joined(separator: ", "))."
+            ))
+        }
+
+        let sortedSecrets = sensitiveFiles.sorted()
+        if !sortedSecrets.isEmpty {
+            steps.append(DryRunStep(
+                kind: .secretWarning,
+                summary: "Sensitive file(s) (\(sortedSecrets.joined(separator: ", "))) will be moved to macOS Trash."
+            ))
+        }
+
+        for link in symlinksToUnlink {
+            steps.append(DryRunStep(
+                kind: .removeSymlink,
+                summary: "Unlink project symlink \(link.path)",
+                sourcePath: link
+            ))
+        }
+
+        for dir in realDirsToTrash {
+            steps.append(DryRunStep(
+                kind: .trash,
+                summary: "Move \(dir.path) -> macOS Trash (recoverable via Put Back)",
+                sourcePath: dir
+            ))
+        }
+
+        if isGitRepo {
+            for rel in personalLibraryRelPathsToUnexclude.sorted() {
+                steps.append(DryRunStep(
+                    kind: .gitExcludeUpdate,
+                    summary: "Remove '/\(rel)' from <gitCommonDir>/info/exclude"
+                ))
+            }
+        }
+
+        return DryRunPlan(
+            operationKind: .projectSafeDelete,
+            skillName: skillName,
+            canonicalSourceURL: realDirsToTrash.first ?? symlinksToUnlink.first,
+            expectedSourceTreeHash: nil,
+            targetAgentIds: Array(Set(preconditions.map(\.agentId))).sorted(),
+            preconditions: preconditions,
+            steps: steps,
+            sensitiveFiles: sortedSecrets,
+            scopeKey: workspace.scopeKey,
+            gitTrackedPaths: trackedPaths
+        )
+    }
+
+    public func executeProjectDelete(
+        _ plan: DryRunPlan,
+        workspace: ProjectWorkspace
+    ) throws {
+        guard plan.operationKind == .projectSafeDelete else {
+            throw GuardError.staleDryRunPlan("Plan is not a ProjectSafeDelete plan.")
+        }
+        // Ensure delete plan is strictly bound to its originating workspace (Review C3)
+        guard plan.scopeKey == workspace.scopeKey else {
+            throw GuardError.staleDryRunPlan("Project delete plan belongs to a different workspace.")
+        }
+
+        let projectRoot = RootPathValidator.canonicalize(workspace.resolvedRootURL(homeDirectory: paths.homeDirectory))
+        let projectPrefix = projectRoot.path.hasSuffix("/") ? projectRoot.path : projectRoot.path + "/"
+        let canonLib = RootPathValidator.canonicalize(
+            paths.libraryDirectory.appendingPathComponent(plan.skillName.rawValue, isDirectory: true)
+        ).path
+
+        // Enforce strict project-root containment on EVERY precondition before touching disk (Red-Team S1)
+        for pre in plan.preconditions {
+            _ = try PreflightGuard.verifyProjectAgentRoot(
+                pre.targetPath.deletingLastPathComponent(),
+                inside: projectRoot
+            )
+        }
+
+        let candidates = plan.preconditions.map(\.targetPath)
+        try guardChecker.verifyMutableInProject(
+            skillName: plan.skillName,
+            workspace: workspace,
+            candidatePaths: candidates
+        )
+        try guardChecker.verifyPlanFreshness(plan)
+
+        let fm = FileManager.default
+        let isGitRepo = GitProjectHelper.resolveRepository(for: projectRoot) != nil
+        var undoActions: [() -> Void] = []
+        var relPathsToUnexclude: [String] = []
+
+        do {
+            for pre in plan.preconditions where pre.expectedIsSymlink {
+                let targetPath = pre.targetPath
+                let oldDest = pre.expectedSymlinkDestination
+                let wasPersonalLibLink = (RootPathValidator.canonicalize(targetPath).path == canonLib)
+                try PreflightGuard.unlinkSymlink(at: targetPath)
+                if let oldDest {
+                    undoActions.append {
+                        try? fm.createSymbolicLink(atPath: targetPath.path, withDestinationPath: oldDest)
+                    }
+                }
+                if wasPersonalLibLink && targetPath.path.hasPrefix(projectPrefix) {
+                    relPathsToUnexclude.append(String(targetPath.path.dropFirst(projectPrefix.count)))
+                }
+            }
+
+            for pre in plan.preconditions where !pre.expectedIsSymlink {
+                let origPath = pre.targetPath
+                let trashedURL = try trashHandler(origPath)
+                if let trashedURL {
+                    undoActions.append {
+                        try? fm.moveItem(at: trashedURL, to: origPath)
+                    }
+                }
+            }
+        } catch {
+            for action in undoActions.reversed() {
+                action()
+            }
+            throw error
+        }
+
+        if isGitRepo {
+            for rel in relPathsToUnexclude {
+                try? GitProjectHelper.syncExcludeEntry(
+                    projectRoot: projectRoot,
+                    projectRelativePath: rel,
+                    present: false
+                )
+            }
+        }
+    }
+
     private static func collectSensitiveFiles(in dir: URL) -> [String] {
         let fm = FileManager.default
         var found: [String] = []

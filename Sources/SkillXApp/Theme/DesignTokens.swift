@@ -98,6 +98,20 @@ enum DesignTokens {
     /// Amber accent reserved for Context Budget's "Unmanaged" bar segment
     static let budgetUnmanagedBar = statusDrifted
 
+    // MARK: Project Scope & Git Semantics
+    static let projectScope = adaptiveColor(
+        dark: NSColor(srgbRed: 0.024, green: 0.714, blue: 0.831, alpha: 1.0), // #06B6D4
+        light: NSColor(srgbRed: 0.031, green: 0.569, blue: 0.698, alpha: 1.0) // #0891B2
+    )
+    static let projectScopeText = adaptiveColor(
+        dark: NSColor(srgbRed: 0.133, green: 0.827, blue: 0.933, alpha: 1.0), // #22D3EE
+        light: NSColor(srgbRed: 0.055, green: 0.455, blue: 0.565, alpha: 1.0) // #0E7490
+    )
+    static let gitTracked = adaptiveColor(
+        dark: NSColor(srgbRed: 0.655, green: 0.545, blue: 0.980, alpha: 1.0), // #A78BFA
+        light: NSColor(srgbRed: 0.486, green: 0.227, blue: 0.929, alpha: 1.0) // #7C3AED
+    )
+
     // MARK: Diff Highlights
     static let diffAddBg = adaptiveColor(
         dark: NSColor(srgbRed: 0.133, green: 0.773, blue: 0.369, alpha: 0.14),

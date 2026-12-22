@@ -31,6 +31,11 @@ struct DiffSyncTab: View {
         return files
     }
 
+    private var instancesTaskKey: String {
+        let instSig = skill.agentInstances.map { "\($0.agentId):\($0.treeHash ?? ""):\($0.mountState.label)" }.joined(separator: "|")
+        return "\(skill.id)|\(skill.libraryPath?.path ?? "")|\(instSig)"
+    }
+
     private var diffTaskKey: String {
         "\(skill.id)|\(instancesRevision)|\(leftInstanceID)|\(rightInstanceID)|\(selectedRelativeFile)"
     }
@@ -67,7 +72,7 @@ struct DiffSyncTab: View {
                 .padding(.bottom, 20)
             }
         }
-        .task(id: skill.id) {
+        .task(id: instancesTaskKey) {
             await loadComparableInstances()
         }
         .task(id: diffTaskKey) {
@@ -168,9 +173,10 @@ struct DiffSyncTab: View {
         let canonicalBase = RootPathValidator.canonicalize(baseDir)
         let basePrefix = canonicalBase.path.hasSuffix("/") ? canonicalBase.path : canonicalBase.path + "/"
         let fileURL = canonicalBase.appendingPathComponent(relativePath)
-        let canonicalTarget = RootPathValidator.canonicalize(fileURL)
+        let strict = RootPathValidator.canonicalizeStrict(fileURL)
+        let canonicalTarget = strict.url
 
-        guard canonicalTarget.path.hasPrefix(basePrefix) else {
+        guard strict.fullyResolved, canonicalTarget.path.hasPrefix(basePrefix) else {
             return "<Blocked: symlink escapes skill directory>"
         }
 
@@ -222,6 +228,53 @@ struct DiffSyncTab: View {
                     Label("Read-only: cannot merge or overwrite \(skill.ownership.displayLabel)", systemImage: "lock.fill")
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(DesignTokens.ownershipColor(for: skill.ownership))
+                } else if store.activeScope.isProject {
+                    if let left = leftInstance, let right = rightInstance {
+                        let sameSelection = (left.id == right.id)
+                        let leftIsProject = (left.agentId != SkillRecord.libraryAgentId)
+                        let rightIsProject = (right.agentId != SkillRecord.libraryAgentId)
+                        let canSyncPair = !sameSelection && leftIsProject && rightIsProject
+
+                        Button {
+                            store.requestIntraProjectSync(
+                                skill: skill,
+                                preferredSourceAgentId: left.agentId,
+                                preferredDestinationIds: [right.agentId]
+                            )
+                        } label: {
+                            Label("Sync Left → Right…", systemImage: "arrow.right")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(store.isLockfileGuardTripped || !canSyncPair)
+
+                        Button {
+                            store.requestIntraProjectSync(
+                                skill: skill,
+                                preferredSourceAgentId: right.agentId,
+                                preferredDestinationIds: [left.agentId]
+                            )
+                        } label: {
+                            Label("Sync Right → Left…", systemImage: "arrow.left")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(store.isLockfileGuardTripped || !canSyncPair)
+
+                        if leftIsProject {
+                            Button {
+                                store.requestPromoteToLibrary(skill: skill, sourceURL: left.resolvedPath ?? left.path)
+                            } label: {
+                                Label("Promote Left to Library…", systemImage: "arrow.up.to.line")
+                                    .font(.system(size: 11.5, weight: .medium))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(store.isLockfileGuardTripped)
+                        }
+                    }
                 } else {
                     if let left = leftInstance {
                         Button {
@@ -388,6 +441,7 @@ struct SideBySideDiffTableView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
             }
         }
         .background(DesignTokens.surfaceWindow)

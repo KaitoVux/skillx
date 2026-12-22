@@ -52,13 +52,14 @@ If you use multiple AI coding agents on macOS, your `~/.claude/skills`, `~/.agen
 
 ## ✨ Features
 
-- **3-Column Native macOS Interface:** Translucent sidebar, searchable skill list (`⌘F`), ownership pills (`SX`, `ak`, `CLI`, `Built-in`, `Local`), and a 4-tab inspector (`Overview & Mounts`, `Diff & Sync`, `Files`, `History`).
-- **Agent Mount Matrix & Profiles:** Live per-agent symlink switches for `SkillX Library` skills, automatic `+ Shared` redundancy hints for Codex, and 1-click Profile switching from the toolbar or **Menu Bar companion (`MenuBarExtra`)**.
-- **Full-Tree Drift Detection & Side-by-Side Diff:** Streaming CryptoKit SHA-256 hashes both `SKILL.md` and every sibling script/reference file, with a side-by-side line diff and 1-click consolidation into `~/.skillx/library/`. *(External `ak-*` skills are intentionally excluded from drift noise.)*
+- **3-Column Native macOS Interface:** Translucent sidebar with compact **Workspace Scope Switcher (`Global (~)` + Registered Projects)**, searchable skill list (`⌘F`), ownership & Git pills (`SX`, `Repo`, `Git`, `Shadow`, `ak`, `CLI`, `Built-in`, `Local`), and a 4-tab inspector (`Overview & Mounts`, `Diff & Sync`, `Files`, `History`).
+- **Project-Scope Skill Management:** Register local repositories manually (folder picker or drag-and-drop), inspect `.claude/skills`, `.agents/skills`, `.codex/skills`, `.opencode/skills`, `.cursor/skills`, and `.gemini/skills`, mount `~/.skillx/library/` skills in configurable **Personal Symlink (+ worktree-safe `<gitCommonDir>/info/exclude`)** or **Install Copy (Team-shared)** mode, **Promote** project skills to Global Library without mutating repo files, and **Sync** skills across agents inside the same project via **Relative Symlinks** (`../../.agents/skills/<name>`) or **Copy**.
+- **Agent Mount Matrix & Profiles:** Live per-agent symlink switches for `SkillX Library` skills, automatic `+ Shared` redundancy hints for Codex, and 1-click Global Profile switching from the toolbar or **Menu Bar companion (`MenuBarExtra`)**.
+- **Full-Tree Drift Detection & Side-by-Side Diff:** Streaming CryptoKit SHA-256 hashes both `SKILL.md` and every sibling script/reference file, with a side-by-side line diff and 1-click consolidation into `~/.skillx/library/` or intra-project agent sync. *(External `ak-*` skills are intentionally excluded from drift noise.)*
 - **Lazy File Tree, Inline Preview & Quick Look:** Audit bundled `scripts/` before enabling a skill — flags executable scripts/binaries (`+x`, `#!`, Mach-O, `.py`/`.sh`/`.ts`), blocks escaping symlinks, toggles Rendered/Raw Markdown, and opens native macOS Quick Look with `Space`.
 - **Local Git Version History & 1-Click Rollback:** Save versioned snapshots with lossless YAML frontmatter patching and restore prior versions cleanly (auto-snapshotting dirty edits and removing post-commit ghost files while preserving ignored `.env` files).
-- **4-Bucket Context Token Budget:** Estimates per-agent startup metadata token load split across **AgentKit (`ak`)**, **Other External**, **SkillX Library**, and **Unmanaged Local**, with a 15,000-token soft budget marker and clickable health checklist.
-- **Live `FSEvents` Monitoring:** Debounced macOS `FSEventStream` refreshes automatically on external edits while ignoring `.git/` churn and SkillX's own mutations.
+- **4-Bucket & Effective Total Context Token Budget:** Estimates per-agent startup metadata token load split across **AgentKit (`ak`)**, **Other External**, **SkillX Library**, and **Unmanaged Local** in Global scope, and **Effective Total (`Global + Project`)** with per-agent shadowing deduplication in Project scope.
+- **Live Scoped `FSEvents` Monitoring:** Debounced macOS `FSEventStream` refreshes automatically on external edits while filtering `.git/` and unrelated project source churn.
 
 ---
 
@@ -85,7 +86,8 @@ Every skill moved into `~/.skillx/library/` gets an isolated local Git timeline 
 
 | Protection | How SkillX Enforces It |
 | --- | --- |
-| **Fail-Closed Ownership Guard** | Reloads `~/.agentkit/state/skill-lock.json`, `skill-projections/*.json`, and `~/.agents/.skill-lock.json` live before every mutation. If any lockfile is unreadable or malformed, all writes are blocked automatically. |
+| **Fail-Closed Ownership Guard** | Reloads `~/.agentkit/state/skill-lock.json`, `skill-projections/*.json`, `~/.agents/.skill-lock.json`, and project-scoped `<project>/skills-lock.json` & `<project>/.agentkit/state/*` live before every mutation. Corrupt lockfiles fail closed strictly per scope. |
+| **Project Scope Isolation & Git Hygiene** | Verifies every project agent root resolves strictly inside the canonical project root; `Safe Delete` in project scope never touches `~/.skillx/library/` or global mounts; personal symlinks use worktree-safe, hash-namespaced `<gitCommonDir>/info/exclude` blocks without touching team `.gitignore`; `git` probes disable `core.fsmonitor` and hooks. |
 | **Reverse-Symlink Protection** | If a protected external symlink points to a local directory (e.g., `computer-use -> orca-computer-use`), the target directory is automatically locked read-only. |
 | **Credential & `.env` Hygiene** | `~/.skillx/`, `library/`, and `backups/` enforce POSIX `0700`; `settings.json` & `profiles.json` write atomically with `0600`; `~/.skillx/library/.git` installs a hardened `.gitignore` blocking `.env*`, `*.pem`, `*.key`, `*.p12`, and `*.sqlite` — plus Dry-Run `SECRET` warnings. |
 | **Atomic, Reversible Mutations** | `Move to Library…`, `Detach…`, `Delete…`, and loose-copy conflict replacements run behind fingerprint-verified Dry-Run plans with backup/Trash (`NSFileManager.trashItem`) and LIFO undo rollback on mid-flight errors. |
@@ -163,8 +165,8 @@ swift run SkillXApp
 | --- | --- | --- |
 | **`SkillXCore`** | [`Sources/SkillXCore/`](Sources/SkillXCore) | Pure Swift 6 library (zero SwiftUI imports): domain models, `RootPathValidator`, `FrontmatterParser`, `OwnershipDetector` pipeline, `DirectoryScanner`, `DriftAnalyzer`, `TokenEstimator`, `FSEventsWatcher`, `OperationCoordinator`, `PreflightGuard`, safe filesystem operations, and `GitHistoryService`. |
 | **`SkillXApp`** | [`Sources/SkillXApp/`](Sources/SkillXApp) | Native macOS SwiftUI app: 3-column `NavigationSplitView`, brand icons, Inspector tabs, Context Budget dashboard, Dry-Run sheets, `MenuBarExtra`, and `Settings`. |
-| **`SkillXCoreTests`** | [`Tests/SkillXCoreTests/`](Tests/SkillXCoreTests) | 23 Swift Testing checks covering path safety, fail-closed lockfiles, reverse-symlink guards, `.env` exclusion, Git rollback, Codex shared-root inheritance, and zero-conflict SHA-256 invariance. |
-| **Design Docs** | [`docs/`](docs) | [UI/UX Design Spec](docs/ui-ux-design-spec.md) and [Interactive HTML Prototype](docs/ui-ux-prototype.html). |
+| **`SkillXCoreTests`** | [`Tests/SkillXCoreTests/`](Tests/SkillXCoreTests) | 49 Swift Testing checks covering path safety, POSIX symlink traversal guards, fail-closed global & project lockfiles, reverse-symlink guards, `.env` exclusion, Git worktree `info/exclude`, Git rollback, Codex shared-root inheritance, Effective Total budget, and zero-conflict SHA-256 invariance. |
+| **Design Docs** | [`docs/`](docs) | [UI/UX Design Spec](docs/ui-ux-design-spec.md), [Global Prototype](docs/ui-ux-prototype.html), and [Project-Scope Prototype](docs/ui-ux-prototype-project-scope.html). |
 
 ---
 

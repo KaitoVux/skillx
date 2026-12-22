@@ -7,16 +7,24 @@ public enum OperationKind: String, Hashable, Sendable, Codable {
     case safeDelete
     case detach
     case replaceLocalCopyWithSymlink
+    case mountToProject
+    case unmountFromProject
+    case promoteToLibrary
+    case intraProjectSync
+    case projectSafeDelete
 }
 
 public enum DryRunStepKind: String, Hashable, Sendable, Codable {
     case copy
     case backup
     case symlink
+    case relativeSymlink
     case removeSymlink
     case detachCopy
     case trash
     case gitCommit
+    case gitExcludeUpdate
+    case gitTrackedWarning
     case guardVerified
     case secretWarning
 
@@ -25,10 +33,13 @@ public enum DryRunStepKind: String, Hashable, Sendable, Codable {
         case .copy: return "COPY"
         case .backup: return "BACKUP"
         case .symlink: return "SYMLINK"
+        case .relativeSymlink: return "REL LINK"
         case .removeSymlink: return "CLEANUP"
         case .detachCopy: return "DETACH"
         case .trash: return "TRASH"
         case .gitCommit: return "GIT"
+        case .gitExcludeUpdate: return "EXCLUDE"
+        case .gitTrackedWarning: return "GIT WARN"
         case .guardVerified: return "GUARD"
         case .secretWarning: return "SECRET"
         }
@@ -95,6 +106,13 @@ public struct DryRunPlan: Identifiable, Hashable, Sendable, Codable {
     public let steps: [DryRunStep]
     public let sensitiveFiles: [String]
     public let createdAt: Date
+    public let scopeKey: String?
+    public let projectMountMode: ProjectMountMode?
+    public let projectSyncMode: ProjectSyncMode?
+    public let autoGitExclude: Bool
+    public let gitTrackedPaths: [String]
+    public let willOverwriteLibrary: Bool
+    public let sourceAgentId: String?
 
     public init(
         id: UUID = UUID(),
@@ -106,7 +124,14 @@ public struct DryRunPlan: Identifiable, Hashable, Sendable, Codable {
         preconditions: [TargetMountPrecondition],
         steps: [DryRunStep],
         sensitiveFiles: [String],
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        scopeKey: String? = nil,
+        projectMountMode: ProjectMountMode? = nil,
+        projectSyncMode: ProjectSyncMode? = nil,
+        autoGitExclude: Bool = false,
+        gitTrackedPaths: [String] = [],
+        willOverwriteLibrary: Bool = false,
+        sourceAgentId: String? = nil
     ) {
         self.id = id
         self.operationKind = operationKind
@@ -118,9 +143,20 @@ public struct DryRunPlan: Identifiable, Hashable, Sendable, Codable {
         self.steps = steps
         self.sensitiveFiles = sensitiveFiles
         self.createdAt = createdAt
+        self.scopeKey = scopeKey
+        self.projectMountMode = projectMountMode
+        self.projectSyncMode = projectSyncMode
+        self.autoGitExclude = autoGitExclude
+        self.gitTrackedPaths = gitTrackedPaths
+        self.willOverwriteLibrary = willOverwriteLibrary
+        self.sourceAgentId = sourceAgentId
     }
 
     public var hasSecretWarning: Bool {
         !sensitiveFiles.isEmpty || steps.contains { $0.kind == .secretWarning }
+    }
+
+    public var hasGitTrackedWarning: Bool {
+        !gitTrackedPaths.isEmpty || steps.contains { $0.kind == .gitTrackedWarning }
     }
 }

@@ -15,9 +15,13 @@ struct AgentIconView: View {
     @MainActor private static var iconCache: [String: NSImage] = [:]
     @MainActor private static var missingIconIds: Set<String> = []
 
+    private var resolvedIconId: String {
+        agentId == "gemini" ? "gemini-config" : agentId
+    }
+
     var body: some View {
-        if Self.bundledIconIds.contains(agentId), let nsImage = Self.loadIcon(named: agentId) {
-            if Self.templateAgentIds.contains(agentId) {
+        if Self.bundledIconIds.contains(resolvedIconId), let nsImage = Self.loadIcon(named: resolvedIconId) {
+            if Self.templateAgentIds.contains(resolvedIconId) {
                 Image(nsImage: nsImage)
                     .renderingMode(.template)
                     .resizable()

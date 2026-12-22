@@ -8,9 +8,13 @@ struct SettingsView: View {
 
     @State private var draftTargets: [AgentTarget] = []
     @State private var draftEditorBundleID: String = EditorAppOption.fallbackBundleID
+    @State private var draftProjectMountMode: ProjectMountMode = .personalSymlink
+    @State private var draftProjectAutoGitExclude: Bool = true
+    @State private var draftProjectSyncMode: ProjectSyncMode = .relativeSymlink
     @State private var newCustomName: String = ""
     @State private var newCustomPath: String = ""
     @State private var validationError: String?
+    @State private var configuringProject: ProjectWorkspace?
 
     var body: some View {
         TabView {
@@ -19,15 +23,26 @@ struct SettingsView: View {
                     Label("Agents & Roots", systemImage: "folder.badge.gearshape")
                 }
 
+            projectsTab
+                .tabItem {
+                    Label("Projects", systemImage: "folder.badge.plus")
+                }
+
             generalTab
                 .tabItem {
                     Label("General & Security", systemImage: "gearshape")
                 }
         }
-        .frame(width: 600, height: 460)
+        .frame(width: 620, height: 480)
+        .sheet(item: $configuringProject) { ws in
+            ProjectSettingsSheet(store: store, workspace: ws)
+        }
         .onAppear {
             draftTargets = store.settings.targets
             draftEditorBundleID = store.settings.defaultEditorBundleID
+            draftProjectMountMode = store.settings.defaultProjectMountMode
+            draftProjectAutoGitExclude = store.settings.defaultProjectAutoGitExclude
+            draftProjectSyncMode = store.settings.defaultProjectSyncMode
         }
     }
 
@@ -117,6 +132,109 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button("Save & Apply") {
+                    saveAllSettings()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(18)
+    }
+
+    // MARK: - Projects & Defaults Tab
+
+    private var projectsTab: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("DEFAULT PROJECT POLICIES (OVERRIDABLE PER PROJECT)")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                HStack {
+                    Text("Mount from Library:")
+                        .font(.system(size: 12))
+                        .frame(width: 145, alignment: .leading)
+                    Picker("", selection: $draftProjectMountMode) {
+                        ForEach(ProjectMountMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                Toggle("Automatically add Personal Symlinks to <gitCommonDir>/info/exclude (worktree-safe)", isOn: $draftProjectAutoGitExclude)
+                    .font(.system(size: 12))
+
+                HStack {
+                    Text("Intra-Project Sync:")
+                        .font(.system(size: 12))
+                        .frame(width: 145, alignment: .leading)
+                    Picker("", selection: $draftProjectSyncMode) {
+                        ForEach(ProjectSyncMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+            }
+            .padding(12)
+            .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 8))
+
+            HStack {
+                Text("REGISTERED PROJECTS (\(store.projectsFile.projects.count))")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("+ Add Project…") {
+                    store.presentAddProjectPanel()
+                }
+                .controlSize(.small)
+            }
+
+            if store.projectsFile.projects.isEmpty {
+                Text("No projects registered yet. Click '+ Add Project…' or drag a repository folder onto the SkillX sidebar.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                List {
+                    ForEach(store.projectsFile.projects) { project in
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder.fill")
+                                .foregroundStyle(DesignTokens.projectScope)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(project.name)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(DesignTokens.shortenHomePath(project.rootPath))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button("Configure…") {
+                                configuringProject = project
+                            }
+                            .controlSize(.small)
+                            Button(role: .destructive) {
+                                store.removeProject(project)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove project from SkillX (files on disk are untouched)")
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                .listStyle(.bordered)
+            }
+
+            HStack {
+                Spacer()
+                Button("Save Project Defaults") {
                     saveAllSettings()
                 }
                 .buttonStyle(.borderedProminent)
@@ -219,9 +337,12 @@ struct SettingsView: View {
 
         validationError = nil
         let updated = SkillXSettings(
-            schemaVersion: 1,
+            schemaVersion: 2,
             targets: draftTargets,
-            defaultEditorBundleID: draftEditorBundleID
+            defaultEditorBundleID: draftEditorBundleID,
+            defaultProjectMountMode: draftProjectMountMode,
+            defaultProjectAutoGitExclude: draftProjectAutoGitExclude,
+            defaultProjectSyncMode: draftProjectSyncMode
         )
         store.updateSettings(updated)
     }

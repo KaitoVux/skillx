@@ -1,0 +1,2336 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkillX — Project-Scope Skill Management Interactive Mockup</title>
+<style>
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Dark Mode (Default — matches SkillX DesignTokens) */
+    --canvas-bg: radial-gradient(circle at 20% 15%, #1d2438 0%, #0d1017 55%, #090b10 100%);
+    --win-bg: #16181d;
+    --sidebar-bg: rgba(26, 29, 36, 0.94);
+    --list-bg: #191c23;
+    --card-bg: #1e222b;
+    --elevated-bg: #252a36;
+    --input-bg: rgba(255, 255, 255, 0.06);
+    --hover-bg: rgba(255, 255, 255, 0.055);
+    --selected-bg: rgba(59, 130, 246, 0.22);
+    --selected-border: rgba(96, 165, 250, 0.45);
+    --border-subtle: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --win-shadow: 0 32px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.12);
+
+    --text-primary: #f3f5f9;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+
+    --cyan: #06b6d4;
+    --cyan-soft: rgba(6, 182, 212, 0.15);
+    --cyan-text: #22d3ee;
+
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --green-text: #4ade80;
+
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --amber-text: #fbbf24;
+
+    --red: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.15);
+    --red-text: #f87171;
+
+    --indigo: #818cf8;
+    --indigo-soft: rgba(129, 140, 248, 0.14);
+    --indigo-border: rgba(129, 140, 248, 0.30);
+
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.15);
+
+    --slate-soft: rgba(148, 163, 184, 0.14);
+    --slate-text: #cbd5e1;
+
+    --diff-add-bg: rgba(34, 197, 94, 0.13);
+    --diff-del-bg: rgba(239, 68, 68, 0.15);
+    --scrim: rgba(0, 0, 0, 0.58);
+  }
+
+  html[data-theme="light"] {
+    --canvas-bg: radial-gradient(circle at 20% 15%, #dce6f7 0%, #e5e9f2 55%, #d6dde9 100%);
+    --win-bg: #ffffff;
+    --sidebar-bg: rgba(244, 245, 248, 0.96);
+    --list-bg: #fafafa;
+    --card-bg: #f8fafc;
+    --elevated-bg: #ffffff;
+    --input-bg: rgba(15, 23, 42, 0.055);
+    --hover-bg: rgba(15, 23, 42, 0.045);
+    --selected-bg: rgba(37, 99, 235, 0.12);
+    --selected-border: rgba(37, 99, 235, 0.35);
+    --border-subtle: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --win-shadow: 0 28px 70px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.12);
+
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-tertiary: #64748b;
+
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.11);
+
+    --cyan: #0891b2;
+    --cyan-soft: rgba(8, 145, 178, 0.12);
+    --cyan-text: #0e7490;
+
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.11);
+    --green-text: #15803d;
+
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.11);
+    --amber-text: #b45309;
+
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.10);
+    --red-text: #b91c1c;
+
+    --indigo: #4f46e5;
+    --indigo-soft: rgba(79, 70, 229, 0.09);
+    --indigo-border: rgba(79, 70, 229, 0.25);
+
+    --violet: #7c3aed;
+    --violet-soft: rgba(124, 58, 237, 0.11);
+
+    --slate-soft: rgba(100, 116, 139, 0.11);
+    --slate-text: #475569;
+
+    --diff-add-bg: rgba(22, 163, 74, 0.11);
+    --diff-del-bg: rgba(220, 38, 38, 0.10);
+    --scrim: rgba(15, 23, 42, 0.36);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font-ui);
+    background: var(--canvas-bg);
+    color: var(--text-primary);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 18px 24px;
+    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  /* Demo Showcase Strip */
+  .demo-bar {
+    width: 100%;
+    max-width: 1320px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+  }
+  .demo-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+    font-size: 12.5px;
+  }
+  .demo-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: var(--cyan-soft);
+    color: var(--cyan-text);
+    border: 1px solid rgba(34, 211, 238, 0.25);
+  }
+  .demo-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  /* macOS Window Chrome */
+  .window {
+    width: 100%;
+    max-width: 1320px;
+    height: 790px;
+    border-radius: 14px;
+    background: var(--win-bg);
+    box-shadow: var(--win-shadow);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .titlebar {
+    height: 46px;
+    min-height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    background: var(--sidebar-bg);
+    border-bottom: 1px solid var(--border-subtle);
+    gap: 12px;
+    user-select: none;
+  }
+  .tb-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .traffic-lights {
+    display: flex;
+    gap: 7px;
+  }
+  .tl { width: 11px; height: 11px; border-radius: 50%; }
+  .tl.red { background: #ff5f57; }
+  .tl.yellow { background: #febc2e; }
+  .tl.green { background: #28c840; }
+
+  .app-wordmark {
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .tb-center {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .scope-pill-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    color: var(--text-primary);
+  }
+  .scope-pill-bar:hover { border-color: var(--accent); }
+  .scope-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cyan);
+  }
+  .scope-dot.global { background: var(--accent); }
+
+  .tb-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: var(--green-soft);
+    color: var(--green-text);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+
+  /* 3-Column Split View */
+  .split-view {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 238px 312px 1fr;
+    min-height: 0;
+  }
+
+  /* Column 1: Sidebar */
+  .sidebar {
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .scope-switcher-box {
+    padding: 8px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    position: relative;
+  }
+  .scope-trigger {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 7px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-align: left;
+  }
+  .scope-trigger:hover { border-color: var(--accent); background: var(--hover-bg); }
+  .scope-trigger-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scope-trigger-branch {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--input-bg);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .scope-trigger-chev {
+    margin-left: auto;
+    font-size: 10px;
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    border: 1px solid var(--border-subtle);
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    font-size: 13px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--hover-bg); color: var(--text-primary); border-color: var(--border-strong); }
+  .icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  .scope-menu {
+    position: absolute;
+    top: 42px;
+    left: 8px;
+    right: 8px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.48);
+    padding: 5px;
+    z-index: 30;
+    display: none;
+  }
+  .scope-menu.open { display: block; }
+  .scope-menu-sec {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    padding: 5px 8px 3px;
+  }
+  .scope-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+  .scope-menu-item:hover { background: var(--hover-bg); }
+  .scope-menu-item.active { background: var(--selected-bg); font-weight: 600; }
+  .scope-menu-path {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .scope-menu-div {
+    height: 1px;
+    background: var(--border-subtle);
+    margin: 4px 2px;
+  }
+  .scope-select {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 7px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+  }
+  .scope-select:focus { border-color: var(--accent); }
+
+  .sidebar-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+  .nav-group-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    padding: 0 9px 4px;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5.5px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    border: 1px solid transparent;
+    transition: background 0.1s;
+  }
+  .nav-item:hover { background: var(--hover-bg); color: var(--text-primary); }
+  .nav-item.active {
+    background: var(--selected-bg);
+    border-color: var(--selected-border);
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+  .nav-icon { width: 15px; text-align: center; font-size: 12px; opacity: 0.9; }
+  .nav-count {
+    margin-left: auto;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6.5px;
+    border-radius: 99px;
+    background: var(--hover-bg);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .nav-count.green { background: var(--green-soft); color: var(--green-text); }
+  .nav-count.amber { background: var(--amber-soft); color: var(--amber-text); }
+  .nav-count.red { background: var(--red-soft); color: var(--red-text); }
+  .nav-count.indigo { background: var(--indigo-soft); color: var(--indigo); }
+  .nav-count.cyan { background: var(--cyan-soft); color: var(--cyan-text); }
+
+  .sidebar-footer {
+    padding: 8px 12px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+
+  /* Column 2: Skill List */
+  .list-col {
+    background: var(--list-bg);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .search-wrap {
+    padding: 10px 10px 8px;
+  }
+  .search-input {
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .chip-row {
+    display: flex;
+    gap: 5px;
+    padding: 0 10px 8px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    padding: 3.5px 9px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    border: none;
+    cursor: pointer;
+  }
+  .chip.active { background: var(--accent); color: #fff; font-weight: 600; }
+
+  .skill-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 6px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .skill-row {
+    padding: 8.5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+  }
+  .skill-row:hover { background: var(--hover-bg); }
+  .skill-row.selected {
+    background: var(--selected-bg);
+    border-color: var(--selected-border);
+  }
+  .sr-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .sr-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sr-badges { margin-left: auto; display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
+  .sr-bottom {
+    margin-top: 3px;
+    padding-left: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+  .sr-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sr-meta { color: var(--text-tertiary); font-variant-numeric: tabular-nums; flex-shrink: 0; font-size: 10.5px; }
+
+  .list-footer {
+    padding: 7px 12px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+
+  /* Column 3: Inspector / Budget Detail */
+  .detail-col {
+    background: var(--win-bg);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .inspector-head {
+    padding: 18px 22px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .head-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .skill-title {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .skill-desc {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    max-width: 580px;
+  }
+  .action-bar {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  /* Buttons */
+  .btn {
+    padding: 6px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid var(--border-strong);
+    background: var(--elevated-bg);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: opacity 0.12s, background 0.12s;
+  }
+  .btn:hover { background: var(--hover-bg); }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.cyan {
+    background: var(--cyan-soft);
+    border-color: rgba(34, 211, 238, 0.35);
+    color: var(--cyan-text);
+    font-weight: 600;
+  }
+  .btn.danger {
+    background: var(--red-soft);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: var(--red-text);
+  }
+  .btn.sm { padding: 4px 9px; font-size: 11.5px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Pills & Badges */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 6.5px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pill.sx { background: var(--green-soft); color: var(--green-text); }
+  .pill.repo { background: var(--cyan-soft); color: var(--cyan-text); border: 1px solid rgba(34,211,238,0.24); }
+  .pill.ak { background: var(--indigo-soft); color: var(--indigo); border: 1px solid var(--indigo-border); }
+  .pill.cli { background: var(--slate-soft); color: var(--slate-text); }
+  .pill.local { background: var(--hover-bg); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+  .pill.git { background: rgba(167,139,250,0.14); color: var(--violet); }
+  .pill.excluded { background: var(--green-soft); color: var(--green-text); }
+  .pill.warn { background: var(--amber-soft); color: var(--amber-text); }
+  .pill.shadow { background: rgba(245,158,11,0.16); color: var(--amber-text); border: 1px solid rgba(245,158,11,0.3); }
+  .pill.rellink { background: var(--accent-soft); color: #60a5fa; }
+
+  /* Banners */
+  .banner {
+    margin-top: 12px;
+    padding: 10px 13px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+  }
+  .banner.warn { background: var(--amber-soft); border: 1px solid rgba(245, 158, 11, 0.32); }
+  .banner.lock { background: var(--indigo-soft); border: 1px solid var(--indigo-border); }
+  .banner.info { background: var(--cyan-soft); border: 1px solid rgba(34, 211, 238, 0.28); }
+  .banner.cli { background: var(--slate-soft); border: 1px solid var(--border-strong); }
+  .banner-title { font-weight: 600; color: var(--text-primary); }
+  .banner-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
+
+  /* Segmented Tabs */
+  .seg-tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 3.5px;
+    border-radius: 9px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    margin-top: 12px;
+  }
+  .seg-tab {
+    padding: 5px 12px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .seg-tab:hover { color: var(--text-primary); background: var(--hover-bg); }
+  .seg-tab.active { background: var(--accent); color: #fff; font-weight: 600; }
+
+  /* Cards inside detail */
+  .detail-body {
+    padding: 16px 22px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .card-head {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+  }
+  .card-head-right {
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* Agent Mount Matrix */
+  .matrix-row {
+    display: grid;
+    grid-template-columns: 145px 1fr 205px 54px;
+    align-items: center;
+    gap: 10px;
+    padding: 9.5px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .matrix-row:last-child { border-bottom: none; }
+  .agent-cell { font-weight: 600; font-size: 12.5px; display: flex; align-items: center; gap: 7px; }
+  .path-cell { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state-cell { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+  /* Native Toggle Switch */
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 34px;
+    height: 19px;
+    justify-self: end;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: var(--border-strong);
+    border-radius: 99px;
+    cursor: pointer;
+    transition: background 0.16s;
+  }
+  .slider:before {
+    content: "";
+    position: absolute;
+    width: 15px;
+    height: 15px;
+    left: 2px;
+    top: 2px;
+    background: #fff;
+    border-radius: 50%;
+    transition: transform 0.16s;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(15px); }
+  input:disabled + .slider { opacity: 0.4; cursor: not-allowed; }
+
+  /* Diff Table */
+  .diff-bar {
+    padding: 10px 14px;
+    background: var(--elevated-bg);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .diff-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+  .diff-col { border-right: 1px solid var(--border-subtle); }
+  .diff-col:last-child { border-right: none; }
+  .diff-col-head {
+    padding: 6px 12px;
+    font-weight: 600;
+    font-size: 11px;
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-subtle);
+    display: flex;
+    justify-content: space-between;
+  }
+  .diff-line { padding: 3px 12px; white-space: pre-wrap; }
+  .diff-line.del { background: var(--diff-del-bg); }
+  .diff-line.add { background: var(--diff-add-bg); }
+
+  /* Context Budget Dashboard */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .kpi-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 13px 14px;
+  }
+  .kpi-label { font-size: 11px; color: var(--text-secondary); }
+  .kpi-val { font-size: 21px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 10.5px; color: var(--text-tertiary); margin-top: 2px; }
+
+  .budget-row {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .budget-row:last-child { border-bottom: none; }
+  .budget-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+  }
+  .bar-track {
+    height: 13px;
+    background: var(--border-subtle);
+    border-radius: 6px;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+  }
+  .bar-seg { height: 100%; }
+  .soft-marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--amber);
+    z-index: 3;
+  }
+  .budget-foot {
+    margin-top: 6px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .legend {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font-size: 11px;
+    color: var(--text-secondary);
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+  .leg-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  /* Modal Sheets */
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 40;
+    padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 560px;
+    max-width: 100%;
+    max-height: 92%;
+    overflow-y: auto;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 13px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  .modal-head {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .modal-title { font-size: 15.5px; font-weight: 700; }
+  .modal-sub { font-size: 12px; color: var(--text-secondary); margin-top: 3px; }
+  .modal-body {
+    padding: 15px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .modal-foot {
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    background: var(--card-bg);
+  }
+
+  .field-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-tertiary);
+    margin-bottom: 6px;
+  }
+  .mode-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .mode-card {
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border-strong);
+    background: var(--card-bg);
+    cursor: pointer;
+    text-align: left;
+  }
+  .mode-card.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .mode-card-title { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+  .mode-card-desc { font-size: 11px; color: var(--text-secondary); margin-top: 3px; line-height: 1.38; }
+
+  .check-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-subtle);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .dryrun-box {
+    background: var(--win-bg);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  .dry-step { display: flex; gap: 8px; align-items: flex-start; color: var(--text-secondary); }
+  .dry-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1.5px 5.5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .dry-tag.guard { background: var(--green-soft); color: var(--green-text); }
+  .dry-tag.link { background: var(--accent-soft); color: #60a5fa; }
+  .dry-tag.git { background: var(--violet-soft); color: var(--violet); }
+  .dry-tag.copy { background: var(--cyan-soft); color: var(--cyan-text); }
+  .dry-tag.warn { background: var(--amber-soft); color: var(--amber-text); }
+  .dry-tag.trash { background: var(--red-soft); color: var(--red-text); }
+
+  /* Toast */
+  .toast {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    background: var(--elevated-bg);
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--green);
+    border-radius: 9px;
+    padding: 10px 14px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    z-index: 60;
+    display: none;
+    max-width: 390px;
+  }
+  .toast.show { display: block; }
+  .toast-title { font-weight: 600; font-size: 12.5px; }
+  .toast-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <div class="demo-title">
+    <span>SkillX · Project-Scope Skill Management</span>
+    <span class="demo-pill">Interactive UI/UX Mockup</span>
+  </div>
+  <div class="demo-actions">
+    <button class="btn sm" onclick="jumpScenario('project-drift')">1. Project Drift &amp; Sync</button>
+    <button class="btn sm" onclick="jumpScenario('mount-library')">2. Mount from Library</button>
+    <button class="btn sm" onclick="jumpScenario('promote')">3. Promote to Library</button>
+    <button class="btn sm" onclick="jumpScenario('budget')">4. Effective Total Budget</button>
+    <button class="btn sm" onclick="openProjectSettings()">5. Project Config</button>
+    <button class="btn sm" onclick="toggleTheme()" id="themeBtn">☀ Light</button>
+  </div>
+</div>
+
+<div class="window">
+  <!-- Titlebar -->
+  <div class="titlebar">
+    <div class="tb-left">
+      <div class="traffic-lights">
+        <span class="tl red"></span><span class="tl yellow"></span><span class="tl green"></span>
+      </div>
+      <div class="app-wordmark">SkillX</div>
+    </div>
+
+    <div class="tb-center">
+      <button class="scope-pill-bar" onclick="openProjectSettings()" title="Active Workspace Scope & Project Settings">
+        <span class="scope-dot" id="tbScopeDot"></span>
+        <span id="tbScopeLabel">Project: skillx (main)</span>
+        <span style="color:var(--text-tertiary);font-family:var(--font-mono);font-size:11px;" id="tbModeBadge">Mount: Symlink + exclude</span>
+      </button>
+    </div>
+
+    <div class="tb-right">
+      <span class="live-pill"><span class="live-dot"></span><span id="liveLabel">Live (Scoped)</span></span>
+      <button class="btn sm" onclick="showToast('Rescanned active scope','Completed in 138ms')" title="Force rescan (⌘R)">⟳</button>
+      <button class="btn sm" onclick="openProjectSettings()" title="Settings (⌘,)">⚙</button>
+    </div>
+  </div>
+
+  <!-- 3-Column Split View -->
+  <div class="split-view">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="scope-switcher-box" id="scopeSwitcherBox">
+        <button class="scope-trigger" id="scopeTrigger" onclick="toggleScopeMenu(event)"></button>
+        <button class="icon-btn" id="projCfgBtn" onclick="openProjectSettings()" title="Project Settings">⚙</button>
+        <div class="scope-menu" id="scopeMenu"></div>
+      </div>
+
+      <div class="sidebar-scroll" id="sidebarNav"></div>
+
+      <div class="sidebar-footer">
+        <span id="watcherFoot">● FSEvents Scoped</span>
+        <span>142ms</span>
+      </div>
+    </aside>
+
+    <!-- Skill List -->
+    <section class="list-col">
+      <div class="search-wrap">
+        <input class="search-input" id="searchInput" placeholder="Search skills in scope… (⌘F)" oninput="renderAll()" />
+      </div>
+      <div class="chip-row" id="chipRow"></div>
+      <div class="skill-list" id="skillList"></div>
+      <div class="list-footer" id="listFooter"></div>
+    </section>
+
+    <!-- Inspector / Dashboard -->
+    <main class="detail-col" id="detailPane"></main>
+  </div>
+
+  <!-- Modal Container -->
+  <div class="modal-backdrop" id="modalBackdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal" id="modalBox"></div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast">
+    <div class="toast-title" id="toastTitle"></div>
+    <div class="toast-sub" id="toastSub"></div>
+  </div>
+</div>
+
+<script>
+const PROJECT_AGENTS = [
+  { id: 'claude-code', name: 'Claude Code', rel: '.claude/skills', inherits: [] },
+  { id: 'agents-shared', name: 'Agents Shared', rel: '.agents/skills', inherits: [] },
+  { id: 'codex', name: 'Codex', rel: '.codex/skills', inherits: ['agents-shared'] },
+  { id: 'opencode', name: 'OpenCode', rel: '.opencode/skills', inherits: ['agents-shared', 'claude-code'] },
+  { id: 'cursor', name: 'Cursor', rel: '.cursor/skills', inherits: [] },
+  { id: 'gemini', name: 'Gemini / AGY', rel: '.gemini/skills', inherits: ['agents-shared'] }
+];
+
+const GLOBAL_AGENTS = [
+  { id: 'claude-code', name: 'Claude Code', rel: '~/.claude/skills', inherits: [] },
+  { id: 'agents-shared', name: 'Agents Shared', rel: '~/.agents/skills', inherits: [] },
+  { id: 'codex', name: 'Codex', rel: '~/.codex/skills', inherits: ['agents-shared'] },
+  { id: 'opencode', name: 'OpenCode', rel: '~/.config/opencode/skills', inherits: ['agents-shared'] },
+  { id: 'cursor', name: 'Cursor', rel: '~/.cursor/skills', inherits: [] },
+  { id: 'gemini', name: 'Gemini / AGY', rel: '~/.gemini/*/skills', inherits: ['agents-shared'] }
+];
+
+const state = {
+  activeScope: 'proj-skillx',
+  navSection: 'all',
+  filterChip: 'all',
+  selectedSkillId: 'swiftui-audit',
+  inspectorTab: 'overview',
+  budgetMode: 'total', // total | project | global
+
+  projects: [
+    {
+      id: 'proj-skillx',
+      name: 'skillx',
+      rootPath: '~/Desktop/Projects/skillx',
+      gitBranch: 'main',
+      isGitRepo: true,
+      mountMode: 'personalSymlink', // personalSymlink | repoCopy
+      autoGitExclude: true,
+      syncMode: 'relativeSymlink' // relativeSymlink | copy
+    },
+    {
+      id: 'proj-api',
+      name: 'api-gateway',
+      rootPath: '~/Desktop/Projects/api-gateway',
+      gitBranch: 'feat/v2',
+      isGitRepo: true,
+      mountMode: 'repoCopy',
+      autoGitExclude: true,
+      syncMode: 'copy'
+    }
+  ],
+
+  globalSkills: [
+    {
+      id: 'clockify', name: 'clockify', ownership: 'sx', version: '1.2.0', tokens: 88,
+      desc: 'Clockify worklog sync & weekly timesheet automation.',
+      mounts: { 'claude-code': { kind: 'symlink', target: '~/.skillx/library/clockify' }, 'agents-shared': { kind: 'symlink', target: '~/.skillx/library/clockify' } },
+      inLibrary: true, drifted: false,
+      body: '## Clockify Automation\n\nStored in `~/.skillx/library/clockify` and mounted globally via symlinks.'
+    },
+    {
+      id: 'code-review-strict', name: 'code-review-strict', ownership: 'sx', version: '2.0.1', tokens: 112,
+      desc: 'Global default code review checklist (Swift / TS / Go).',
+      mounts: { 'claude-code': { kind: 'symlink', target: '~/.skillx/library/code-review-strict' }, 'codex': { kind: 'symlink', target: '~/.skillx/library/code-review-strict' } },
+      inLibrary: true, drifted: false,
+      body: '## Global Strict Review\n\nDefault global review guidelines.'
+    },
+    {
+      id: 'postgres-perf', name: 'postgres-perf', ownership: 'sx', version: '1.0.4', tokens: 96,
+      desc: 'PostgreSQL EXPLAIN ANALYZE indexing & slow-query tuning.',
+      mounts: { 'claude-code': { kind: 'symlink', target: '~/.skillx/library/postgres-perf' } },
+      inLibrary: true, drifted: false,
+      body: '## Postgres Performance\n\nAnalyze execution plans, btree/GIN indexes, and vacuum bloat.'
+    },
+    {
+      id: 'figma-tokens', name: 'figma-tokens', ownership: 'sx', version: '0.9.0', tokens: 84,
+      desc: 'Extract Figma design variables into SwiftUI DesignTokens & CSS.',
+      mounts: { 'cursor': { kind: 'symlink', target: '~/.skillx/library/figma-tokens' } },
+      inLibrary: true, drifted: false,
+      body: '## Figma Tokens\n\nSync semantic color tokens with WCAG AA contrast checks.'
+    },
+    {
+      id: 'ak-brainstorm', name: 'ak-brainstorm', ownership: 'ak', version: '2.3.0', tokens: 124,
+      desc: 'Turn incomplete intent into a bounded delivery contract.',
+      mounts: { 'claude-code': { kind: 'akCopy' }, 'agents-shared': { kind: 'akCopy' }, 'gemini': { kind: 'akCopy' } },
+      inLibrary: false, drifted: false,
+      body: 'Managed by AgentKit (`~/.agentkit/state/skill-lock.json`).'
+    }
+  ],
+
+  projectSkills: {
+    'proj-skillx': [
+      {
+        id: 'swiftui-audit', name: 'swiftui-audit', ownership: 'repo', version: '1.1.0', tokens: 118,
+        desc: 'Audit Swift 6 concurrency, macOS 15 HIG spacing, and Accessibility traits.',
+        gitState: 'tracked', shadowsGlobal: false, drifted: true,
+        differingFiles: ['SKILL.md', 'scripts/check-a11y.sh'],
+        mounts: {
+          'agents-shared': { kind: 'copy', git: 'tracked', hash: 'a94f21c' },
+          'claude-code': { kind: 'copy', git: 'tracked', hash: '7e10b8d' }
+        },
+        leftDiff: [
+          { t: 'same', s: 'name: swiftui-audit' },
+          { t: 'same', s: 'version: 1.1.0' },
+          { t: 'del',  s: '- Verify NavigationSplitView column widths' },
+          { t: 'del',  s: '- Check Dark Mode tokens only' },
+          { t: 'same', s: '- Run swift test before commit' }
+        ],
+        rightDiff: [
+          { t: 'same', s: 'name: swiftui-audit' },
+          { t: 'same', s: 'version: 1.1.0' },
+          { t: 'add',  s: '+ Verify NavigationSplitView + Scope Switcher' },
+          { t: 'add',  s: '+ Check Dark & Light WCAG AA >= 4.5:1' },
+          { t: 'same', s: '- Run swift test before commit' }
+        ],
+        body: '## SwiftUI 6 Audit\n\nEnsures strict `@MainActor` isolation, WCAG AA contrast in both themes, and native macOS HIG ergonomics.'
+      },
+      {
+        id: 'release-dmg', name: 'release-dmg', ownership: 'repo', version: '0.4.0', tokens: 92,
+        desc: 'Sign SkillX.app, build dist/SkillX.dmg, and verify notarization.',
+        gitState: 'tracked', shadowsGlobal: false, drifted: false,
+        mounts: {
+          'agents-shared': { kind: 'copy', git: 'tracked', hash: '3c19f0a' },
+          'claude-code': { kind: 'relSymlink', target: '../../.agents/skills/release-dmg', git: 'tracked', hash: '3c19f0a' }
+        },
+        body: '## Release DMG Workflow\n\nCanonical source in `.agents/skills/release-dmg`, shared to `.claude/skills/release-dmg` via portable relative symlink.'
+      },
+      {
+        id: 'clockify', name: 'clockify', ownership: 'sx', version: '1.2.0', tokens: 88,
+        desc: 'Clockify worklog sync & weekly timesheet automation.',
+        gitState: 'excluded', shadowsGlobal: true, drifted: false,
+        mounts: {
+          'claude-code': { kind: 'sxSymlink', target: '~/.skillx/library/clockify', git: 'excluded', hash: '55ab102' }
+        },
+        body: 'Mounted personally from `~/.skillx/library/clockify`. Auto-excluded in `.git/info/exclude` so `git status` stays clean.'
+      },
+      {
+        id: 'code-review-strict', name: 'code-review-strict', ownership: 'repo', version: '2.4.0-skillx', tokens: 136,
+        desc: 'Project override: enforces Red-Team F1–F14 invariants & fail-closed guards.',
+        gitState: 'tracked', shadowsGlobal: true, drifted: false,
+        mounts: {
+          'agents-shared': { kind: 'copy', git: 'tracked', hash: '90ef11d' }
+        },
+        body: '## SkillX Project Override\n\nShadows global `code-review-strict`. Requires POSIX `unlink()`, `0700`/`0600` perms, and zero-conflict SHA-256 tests.'
+      },
+      {
+        id: 'vercel-deploy', name: 'vercel-deploy', ownership: 'cli', version: '1.0.0', tokens: 104,
+        desc: 'Managed by npx skills project lockfile (<project>/skills-lock.json).',
+        gitState: 'tracked', shadowsGlobal: false, drifted: false,
+        mounts: {
+          'agents-shared': { kind: 'copy', git: 'tracked', hash: 'e81b400' },
+          'cursor': { kind: 'relSymlink', target: '../../.agents/skills/vercel-deploy', git: 'tracked', hash: 'e81b400' }
+        },
+        body: 'Read-only in SkillX: tracked by `<project>/skills-lock.json` (`vercel-labs/skills`).'
+      },
+      {
+        id: 'ak-plan-local', name: 'ak-plan-local', ownership: 'ak', version: '2.3.3', tokens: 110,
+        desc: 'Project-scoped AgentKit projection (<project>/.agentkit/state).',
+        gitState: 'excluded', shadowsGlobal: false, drifted: false,
+        mounts: {
+          'claude-code': { kind: 'akCopy', git: 'excluded', hash: 'd40299c' }
+        },
+        body: 'Read-only in SkillX: managed by AgentKit (`<project>/.agentkit/state/skill-projections/`).'
+      }
+    ],
+    'proj-api': [
+      {
+        id: 'openapi-lint', name: 'openapi-lint', ownership: 'repo', version: '1.0.0', tokens: 95,
+        desc: 'Validate OpenAPI 3.1 contracts and backwards compatibility.',
+        gitState: 'tracked', shadowsGlobal: false, drifted: false,
+        mounts: { 'agents-shared': { kind: 'copy', git: 'tracked', hash: 'b22f09a' } },
+        body: '## OpenAPI 3.1 Lint\n\nPrevents breaking response schema changes in `api-gateway`.'
+      },
+      {
+        id: 'postgres-perf', name: 'postgres-perf', ownership: 'sxCopy', version: '1.0.4', tokens: 96,
+        desc: 'PostgreSQL EXPLAIN ANALYZE indexing & slow-query tuning (Installed Copy).',
+        gitState: 'untracked', shadowsGlobal: true, drifted: false,
+        mounts: { 'claude-code': { kind: 'copy', git: 'untracked', hash: 'c129fe1' } },
+        body: 'Installed as a dereferenced copy from `~/.skillx/library/postgres-perf` for team sharing.'
+      }
+    ]
+  }
+};
+
+function currentProject() {
+  return state.projects.find(p => p.id === state.activeScope) || null;
+}
+
+function isProjectScope() {
+  return state.activeScope !== 'global';
+}
+
+function activeSkillsList() {
+  if (!isProjectScope()) return state.globalSkills;
+  if (state.navSection === 'availableLibrary') {
+    const existingNames = new Set((state.projectSkills[state.activeScope] || []).map(s => s.name));
+    return state.globalSkills.filter(s => s.inLibrary && !existingNames.has(s.name)).map(s => ({
+      ...s,
+      availableLibraryOnly: true
+    }));
+  }
+  return state.projectSkills[state.activeScope] || [];
+}
+
+function getFilteredSkills() {
+  const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+  let items = activeSkillsList();
+
+  if (state.navSection === 'repoLocal') items = items.filter(s => s.ownership === 'repo');
+  else if (state.navSection === 'sxMounted') items = items.filter(s => s.ownership === 'sx' || s.ownership === 'sxCopy');
+  else if (state.navSection === 'drifted') items = items.filter(s => s.drifted);
+  else if (state.navSection === 'health') items = items.filter(s => s.drifted || s.shadowsGlobal || s.gitState === 'untracked');
+  else if (state.navSection === 'extAk') items = items.filter(s => s.ownership === 'ak');
+  else if (state.navSection === 'extCli') items = items.filter(s => s.ownership === 'cli');
+  else if (state.navSection.startsWith('agent:')) {
+    const aid = state.navSection.split(':')[1];
+    const agents = isProjectScope() ? PROJECT_AGENTS : GLOBAL_AGENTS;
+    const target = agents.find(a => a.id === aid);
+    const eff = new Set([aid, ...(target?.inherits || [])]);
+    items = items.filter(s => Object.keys(s.mounts || {}).some(k => eff.has(k)));
+  }
+
+  if (state.filterChip === 'drifted') items = items.filter(s => s.drifted);
+  else if (state.filterChip === 'repo') items = items.filter(s => s.ownership === 'repo');
+  else if (state.filterChip === 'sx') items = items.filter(s => s.ownership === 'sx' || s.ownership === 'sxCopy');
+  else if (state.filterChip === 'locked') items = items.filter(s => s.ownership === 'ak' || s.ownership === 'cli');
+
+  if (q) {
+    items = items.filter(s => (s.name + ' ' + s.desc).toLowerCase().includes(q));
+  }
+  return items;
+}
+
+function showToast(title, sub) {
+  const el = document.getElementById('toast');
+  document.getElementById('toastTitle').textContent = title;
+  document.getElementById('toastSub').textContent = sub || '';
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeBtn').textContent = next === 'dark' ? '☀ Light' : '☾ Dark';
+}
+
+function switchScope(val) {
+  state.activeScope = val;
+  state.navSection = 'all';
+  state.filterChip = 'all';
+  state.inspectorTab = 'overview';
+  const list = activeSkillsList();
+  state.selectedSkillId = list[0]?.id || null;
+  renderAll();
+  const proj = currentProject();
+  showToast(
+    proj ? `Switched to Project '${proj.name}'` : 'Switched to Global Scope (~)',
+    proj ? `FSEvents rebound to ${proj.rootPath} skill dirs` : 'Watching 7 global agent directories & ~/.skillx/library'
+  );
+}
+
+function selectNav(sec) {
+  state.navSection = sec;
+  const filtered = getFilteredSkills();
+  if (sec !== 'budget' && !filtered.some(s => s.id === state.selectedSkillId)) {
+    state.selectedSkillId = filtered[0]?.id || null;
+  }
+  renderAll();
+}
+
+function toggleScopeMenu(ev) {
+  ev?.stopPropagation();
+  document.getElementById('scopeMenu').classList.toggle('open');
+}
+
+document.addEventListener('click', (e) => {
+  const box = document.getElementById('scopeSwitcherBox');
+  if (box && !box.contains(e.target)) {
+    document.getElementById('scopeMenu')?.classList.remove('open');
+  }
+});
+
+function renderScopeSwitcher() {
+  const proj = currentProject();
+  const trigger = document.getElementById('scopeTrigger');
+  trigger.title = proj ? `${proj.rootPath} (${proj.gitBranch})` : 'Global Scope (~/.skillx/library)';
+  trigger.innerHTML = proj
+    ? `<span class="scope-dot"></span><span class="scope-trigger-name">${proj.name}</span><span class="scope-trigger-branch">${proj.gitBranch}</span><span class="scope-trigger-chev">▾</span>`
+    : `<span class="scope-dot global"></span><span class="scope-trigger-name">Global (~)</span><span class="scope-trigger-chev">▾</span>`;
+
+  const menu = document.getElementById('scopeMenu');
+  menu.innerHTML = `
+    <div class="scope-menu-item ${!proj ? 'active' : ''}" onclick="toggleScopeMenu();switchScope('global')">
+      <span class="scope-dot global"></span>
+      <div style="min-width:0;flex:1">
+        <div>Global (~)</div>
+        <div class="scope-menu-path">~/.skillx/library · 7 roots</div>
+      </div>
+      ${!proj ? '<span style="color:var(--accent)">✓</span>' : ''}
+    </div>
+    <div class="scope-menu-div"></div>
+    <div class="scope-menu-sec">Projects</div>
+    ${state.projects.map(p => `
+      <div class="scope-menu-item ${state.activeScope === p.id ? 'active' : ''}" onclick="toggleScopeMenu();switchScope('${p.id}')">
+        <span class="scope-dot"></span>
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:5px;"><span>${p.name}</span><span class="scope-trigger-branch">${p.gitBranch}</span></div>
+          <div class="scope-menu-path">${p.rootPath}</div>
+        </div>
+        ${state.activeScope === p.id ? '<span style="color:var(--accent)">✓</span>' : ''}
+      </div>
+    `).join('')}
+    <div class="scope-menu-div"></div>
+    <div class="scope-menu-item" onclick="toggleScopeMenu();openAddProjectModal()" style="color:var(--accent);font-weight:600;">
+      <span>＋</span><span>Add Project…</span>
+    </div>
+  `;
+
+  const cfgBtn = document.getElementById('projCfgBtn');
+  cfgBtn.disabled = !proj;
+  cfgBtn.title = proj ? `Project Settings (${proj.name})` : 'Switch to a project to edit project settings';
+  document.getElementById('tbScopeDot').className = proj ? 'scope-dot' : 'scope-dot global';
+  document.getElementById('tbScopeLabel').textContent = proj ? `Project: ${proj.name} (${proj.gitBranch})` : 'Global Scope (~)';
+  document.getElementById('tbModeBadge').textContent = proj
+    ? `Mount: ${proj.mountMode === 'personalSymlink' ? 'Symlink' + (proj.autoGitExclude ? ' + exclude' : '') : 'Repo Copy'} · Sync: ${proj.syncMode === 'relativeSymlink' ? 'Rel Link' : 'Copy'}`
+    : 'Profile: Default';
+  document.getElementById('liveLabel').textContent = proj ? `Live (${proj.name})` : 'Live (Global)';
+  document.getElementById('watcherFoot').textContent = proj ? `● FSEvents: ${proj.name} skills` : '● FSEvents: Global';
+}
+
+function renderSidebar() {
+  const nav = document.getElementById('sidebarNav');
+  if (!isProjectScope()) {
+    const g = state.globalSkills;
+    nav.innerHTML = `
+      <div>
+        <div class="nav-group-title">Library</div>
+        ${navRow('all', 'All Skills', '▤', g.length, '')}
+        ${navRow('sxMounted', 'SkillX Library', '✓', g.filter(s=>s.ownership==='sx').length, 'green')}
+      </div>
+      <div>
+        <div class="nav-group-title">External (Read-Only)</div>
+        ${navRow('extAk', 'AgentKit (ak)', '🔒', g.filter(s=>s.ownership==='ak').length, 'indigo')}
+      </div>
+      <div>
+        <div class="nav-group-title">Global Agents</div>
+        ${GLOBAL_AGENTS.map(a => {
+          const eff = new Set([a.id, ...a.inherits]);
+          const cnt = g.filter(s => Object.keys(s.mounts||{}).some(k => eff.has(k))).length;
+          return navRow('agent:'+a.id, a.name, '◉', cnt, '');
+        }).join('')}
+      </div>
+      <div>
+        <div class="nav-group-title">Global Profiles</div>
+        <div class="nav-item active"><span class="nav-icon">◉</span>Default<span class="nav-count">4</span></div>
+        <div class="nav-item" onclick="showToast('Global Profile switched','Profiles only affect Global scope mounts')"><span class="nav-icon">○</span>Minimal<span class="nav-count">2</span></div>
+      </div>
+      <div>
+        <div class="nav-group-title">Tools</div>
+        ${navRow('budget', 'Context Budget', '◔', '', '')}
+      </div>
+    `;
+    return;
+  }
+
+  const pSkills = state.projectSkills[state.activeScope] || [];
+  const existingNames = new Set(pSkills.map(s => s.name));
+  const availLib = state.globalSkills.filter(s => s.inLibrary && !existingNames.has(s.name));
+  const driftedCnt = pSkills.filter(s => s.drifted).length;
+  const healthCnt = pSkills.filter(s => s.drifted || s.shadowsGlobal || s.gitState === 'untracked').length;
+
+  nav.innerHTML = `
+    <div>
+      <div class="nav-group-title">Project Skills</div>
+      ${navRow('all', 'All in Project', '▤', pSkills.length, '')}
+      ${navRow('repoLocal', 'Repo Local', '⎇', pSkills.filter(s=>s.ownership==='repo').length, 'cyan')}
+      ${navRow('sxMounted', 'Mounted from Library', '✓', pSkills.filter(s=>s.ownership==='sx'||s.ownership==='sxCopy').length, 'green')}
+      ${navRow('drifted', 'Drifted', '⚠', driftedCnt, driftedCnt > 0 ? 'amber' : '')}
+      ${navRow('health', 'Health & Git Checks', '♥', healthCnt, healthCnt > 0 ? 'amber' : '')}
+    </div>
+    <div>
+      <div class="nav-group-title">Global Library</div>
+      ${navRow('availableLibrary', 'Available to Mount', '＋', availLib.length, availLib.length > 0 ? 'green' : '')}
+    </div>
+    <div>
+      <div class="nav-group-title">External (Read-Only)</div>
+      ${navRow('extAk', 'AgentKit (ak)', '🔒', pSkills.filter(s=>s.ownership==='ak').length, 'indigo')}
+      ${navRow('extCli', 'Skills CLI (lock)', '🛡', pSkills.filter(s=>s.ownership==='cli').length, '')}
+    </div>
+    <div>
+      <div class="nav-group-title">Project Agents</div>
+      ${PROJECT_AGENTS.map(a => {
+        const eff = new Set([a.id, ...a.inherits]);
+        const cnt = pSkills.filter(s => Object.keys(s.mounts||{}).some(k => eff.has(k))).length;
+        return navRow('agent:'+a.id, a.name, '◉', cnt, '');
+      }).join('')}
+    </div>
+    <div>
+      <div class="nav-group-title">Tools</div>
+      ${navRow('budget', 'Context Budget', '◔', '', '')}
+    </div>
+  `;
+}
+
+function navRow(id, label, icon, count, style) {
+  const active = state.navSection === id ? 'active' : '';
+  const pill = count !== '' ? `<span class="nav-count ${style}">${count}</span>` : '';
+  return `<div class="nav-item ${active}" onclick="selectNav('${id}')"><span class="nav-icon">${icon}</span><span>${label}</span>${pill}</div>`;
+}
+
+function badgeHTML(s) {
+  if (s.availableLibraryOnly) return `<span class="pill sx">Library</span>`;
+  if (s.ownership === 'repo') return `<span class="pill repo">Repo</span>`;
+  if (s.ownership === 'sx') return `<span class="pill sx">SX Link</span>`;
+  if (s.ownership === 'sxCopy') return `<span class="pill sx">SX Copy</span>`;
+  if (s.ownership === 'ak') return `<span class="pill ak">🔒 ak</span>`;
+  if (s.ownership === 'cli') return `<span class="pill cli">🔒 CLI</span>`;
+  return `<span class="pill local">Local</span>`;
+}
+
+function renderList() {
+  const chips = isProjectScope()
+    ? [['all','All'],['repo','Repo'],['sx','Library'],['drifted','Drifted'],['locked','Locked']]
+    : [['all','All'],['sx','SkillX'],['locked','Locked']];
+  document.getElementById('chipRow').innerHTML = chips.map(([id, lbl]) =>
+    `<button class="chip ${state.filterChip === id ? 'active' : ''}" onclick="state.filterChip='${id}';renderAll()">${lbl}</button>`
+  ).join('');
+
+  const items = getFilteredSkills();
+  const listEl = document.getElementById('skillList');
+  if (!items.length) {
+    listEl.innerHTML = `<div style="padding:36px 16px;text-align:center;color:var(--text-tertiary);">No matching skills in this view.</div>`;
+  } else {
+    listEl.innerHTML = items.map(s => {
+      const dotColor = s.drifted ? 'var(--amber)' : (s.ownership === 'sx' || s.ownership === 'sxCopy' ? 'var(--green)' : (s.ownership === 'ak' ? 'var(--indigo)' : 'var(--cyan)'));
+      const mCnt = Object.keys(s.mounts || {}).length;
+      const shadowTag = s.shadowsGlobal && !s.availableLibraryOnly ? `<span class="pill shadow" title="Overrides Global skill">Shadow</span>` : '';
+      return `
+        <div class="skill-row ${state.selectedSkillId === s.id && state.navSection !== 'budget' ? 'selected' : ''}" onclick="selectSkill('${s.id}')">
+          <div class="sr-top">
+            <span class="status-dot" style="background:${dotColor}"></span>
+            <span class="sr-name">${s.name}</span>
+            <span class="sr-badges">${shadowTag}${badgeHTML(s)}</span>
+          </div>
+          <div class="sr-bottom">
+            <span class="sr-desc">${s.desc}</span>
+            <span class="sr-meta">${s.availableLibraryOnly ? 'Unmounted' : mCnt+'a'} · ~${s.tokens}t</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const allCount = activeSkillsList().length;
+  const drifted = activeSkillsList().filter(s => s.drifted).length;
+  document.getElementById('listFooter').innerHTML = `
+    <span>${items.length} of ${allCount} skills</span>
+    <span style="color:var(--amber-text);font-weight:600;">${drifted > 0 ? drifted + ' drifted' : ''}</span>
+  `;
+}
+
+function selectSkill(id) {
+  state.selectedSkillId = id;
+  if (state.navSection === 'budget') state.navSection = 'all';
+  renderAll();
+}
+
+function renderDetail() {
+  const pane = document.getElementById('detailPane');
+  if (state.navSection === 'budget') {
+    renderBudgetView(pane);
+    return;
+  }
+
+  const list = activeSkillsList();
+  const skill = list.find(s => s.id === state.selectedSkillId) || list[0];
+  if (!skill) {
+    pane.innerHTML = `<div style="padding:60px;text-align:center;color:var(--text-tertiary);">Select a skill to inspect mounts, Git hygiene, diffs, and actions.</div>`;
+    return;
+  }
+
+  const proj = currentProject();
+  const isProtected = skill.ownership === 'ak' || skill.ownership === 'cli';
+  const isAvail = !!skill.availableLibraryOnly;
+  const agents = proj ? PROJECT_AGENTS : GLOBAL_AGENTS;
+
+  let headerButtons = '';
+  if (proj) {
+    if (isAvail) {
+      headerButtons = `<button class="btn primary" onclick="openMountModal('${skill.name}')">＋ Mount to ${proj.name}…</button>`;
+    } else if (!isProtected) {
+      headerButtons = `
+        <button class="btn cyan" onclick="openSyncModal('${skill.id}')">⇄ Sync Agents…</button>
+        ${skill.ownership === 'repo' ? `<button class="btn primary" onclick="openPromoteModal('${skill.id}')">↑ Promote to Library…</button>` : ''}
+        ${skill.ownership === 'sx' ? `<button class="btn" onclick="openMountModal('${skill.name}')">⚙ Mount Mode…</button>` : ''}
+        <button class="btn danger" onclick="openDeleteModal('${skill.id}')">🗑 Delete from Project…</button>
+      `;
+    } else {
+      headerButtons = `<button class="btn" onclick="showToast('Revealed in Finder','${proj.rootPath}')">📁 Reveal</button>`;
+    }
+  } else {
+    headerButtons = `
+      <button class="btn" onclick="showToast('Opened SKILL.md in Cursor','Explicit editor bundle ID')">✎ Edit</button>
+      ${!isProtected ? `<button class="btn danger" onclick="showToast('Global Safe Delete','Moves ~/.skillx/library/${skill.name} to Trash')">🗑 Delete…</button>` : ''}
+    `;
+  }
+
+  let banners = '';
+  if (skill.ownership === 'ak') {
+    banners += `<div class="banner lock"><div><div class="banner-title">🔒 Managed by AgentKit (Project Projection)</div><div class="banner-sub">Protected via ${proj ? proj.rootPath + '/.agentkit/state' : '~/.agentkit/state/skill-lock.json'}. Read-only in SkillX.</div></div></div>`;
+  } else if (skill.ownership === 'cli') {
+    banners += `<div class="banner cli"><div><div class="banner-title">🛡 Managed by Skills CLI (&lt;project&gt;/skills-lock.json)</div><div class="banner-sub">Locked read-only to prevent conflicts with <code>npx skills update</code>. Fail-closed per project.</div></div></div>`;
+  } else if (isAvail) {
+    banners += `<div class="banner info"><div><div class="banner-title">Available in Global Library (~/.skillx/library/${skill.name})</div><div class="banner-sub">Not yet mounted in <strong>${proj.name}</strong>. Mount as Personal Symlink (+ .git/info/exclude) or Install Copy for team commit.</div></div><button class="btn primary sm" onclick="openMountModal('${skill.name}')">Mount to Project…</button></div>`;
+  } else if (skill.drifted) {
+    banners += `<div class="banner warn"><div><div class="banner-title">⚠ Content diverged across 2 agent directories inside ${proj.name}</div><div class="banner-sub">${skill.differingFiles.join(', ')} differ between <code>.agents/skills</code> and <code>.claude/skills</code>.</div></div><div style="display:flex;gap:6px;"><button class="btn sm" onclick="state.inspectorTab='diff';renderDetail()">Inspect Diff</button><button class="btn primary sm" onclick="openSyncModal('${skill.id}')">Sync Agents…</button></div></div>`;
+  } else if (skill.shadowsGlobal && proj) {
+    banners += `<div class="banner info"><div><div class="banner-title">Shadows Global Skill '${skill.name}'</div><div class="banner-sub">When agents run inside <strong>${proj.name}</strong>, this project skill overrides <code>~/.skillx/library/${skill.name}</code> (deduplicated in Effective Context Budget).</div></div></div>`;
+  }
+
+  const gitPill = proj && !isAvail
+    ? (skill.gitState === 'tracked' ? `<span class="pill git">⎇ Git-tracked</span>`
+      : skill.gitState === 'excluded' ? `<span class="pill excluded">✓ .git/info/exclude</span>`
+      : `<span class="pill warn">⚠ Untracked in Git</span>`)
+    : '';
+
+  const tabsHTML = !isAvail ? `
+    <div class="seg-tabs">
+      <button class="seg-tab ${state.inspectorTab==='overview'?'active':''}" onclick="state.inspectorTab='overview';renderDetail()">Overview &amp; Mounts</button>
+      ${!isProtected ? `<button class="seg-tab ${state.inspectorTab==='diff'?'active':''}" onclick="state.inspectorTab='diff';renderDetail()">Diff &amp; Sync ${skill.drifted ? '<span class="pill warn">2</span>' : ''}</button>` : ''}
+      <button class="seg-tab ${state.inspectorTab==='files'?'active':''}" onclick="state.inspectorTab='files';renderDetail()">Files</button>
+    </div>
+  ` : '';
+
+  let tabBody = '';
+  if (state.inspectorTab === 'diff' && !isAvail && !isProtected) {
+    const leftLines = skill.leftDiff || [{ t:'same', s:'SKILL.md is identical across mounted project agents.' }];
+    const rightLines = skill.rightDiff || [{ t:'same', s:'SKILL.md is identical across mounted project agents.' }];
+    tabBody = `
+      <div class="card">
+        <div class="diff-bar">
+          <div style="font-size:12px;font-weight:600;">Left: <code>.agents/skills/${skill.name}</code> &nbsp;⇄&nbsp; Right: <code>.claude/skills/${skill.name}</code></div>
+          <div style="display:flex;gap:7px;">
+            <button class="btn cyan sm" onclick="openSyncModal('${skill.id}', 'agents-shared')">Sync Left → Right…</button>
+            <button class="btn primary sm" onclick="openSyncModal('${skill.id}', 'claude-code')">Sync Right → Left…</button>
+            <button class="btn sm" onclick="openPromoteModal('${skill.id}')">↑ Promote to Library…</button>
+          </div>
+        </div>
+        <div class="diff-grid">
+          <div class="diff-col">
+            <div class="diff-col-head"><span>.agents/skills/${skill.name}</span><span style="color:var(--text-tertiary)">a94f21c</span></div>
+            ${leftLines.map(l => `<div class="diff-line ${l.t}">${l.s}</div>`).join('')}
+          </div>
+          <div class="diff-col">
+            <div class="diff-col-head"><span>.claude/skills/${skill.name}</span><span style="color:var(--text-tertiary)">7e10b8d</span></div>
+            ${rightLines.map(l => `<div class="diff-line ${l.t}">${l.s}</div>`).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (state.inspectorTab === 'files' && !isAvail) {
+    tabBody = `
+      <div class="card">
+        <div class="card-head"><span>Project Skill File Tree</span><span class="card-head-right">Lazy tree · Escaping symlinks blocked</span></div>
+        <div style="padding:14px;font-family:var(--font-mono);font-size:12px;display:flex;flex-direction:column;gap:6px;">
+          <div>📁 ${skill.name}/</div>
+          <div style="padding-left:18px;">📄 SKILL.md <span style="color:var(--text-tertiary)">(2.4 KB · valid frontmatter)</span></div>
+          <div style="padding-left:18px;">📁 scripts/</div>
+          <div style="padding-left:36px;">📄 check-a11y.sh <span class="pill warn">exec</span></div>
+        </div>
+      </div>
+    `;
+  } else {
+    // Overview & Mount Matrix
+    const rows = agents.map(a => {
+      const m = !isAvail ? (skill.mounts || {})[a.id] : null;
+      const inheritedFrom = !m && !isAvail ? a.inherits.find(id => (skill.mounts || {})[id]) : null;
+      let stateTag = `<span style="color:var(--text-tertiary)">—</span>`;
+      if (m) {
+        if (m.kind === 'sxSymlink') stateTag = `<span class="pill sx">🔗 SX Link</span><span class="pill excluded">.git/info/exclude</span>`;
+        else if (m.kind === 'relSymlink') stateTag = `<span class="pill rellink">↪ Rel Link</span><span style="font-size:10.5px;color:var(--text-tertiary);font-family:var(--font-mono)">${m.target}</span>`;
+        else if (m.kind === 'akCopy') stateTag = `<span class="pill ak">🔒 ak Copy</span>`;
+        else if (m.kind === 'symlink') stateTag = `<span class="pill sx">🔗 Symlink</span>`;
+        else stateTag = `<span class="pill repo">📄 Copy</span>${m.git==='tracked' ? '<span class="pill git">Git</span>' : (m.git==='untracked' ? '<span class="pill warn">Untracked</span>' : '')}`;
+      } else if (inheritedFrom) {
+        const srcName = agents.find(x => x.id === inheritedFrom)?.rel || inheritedFrom;
+        stateTag = `<span class="pill local">↳ via ${srcName}</span>`;
+      }
+
+      const checked = !!m;
+      const control = isProtected
+        ? `<span style="justify-self:end;color:var(--indigo)">🔒</span>`
+        : `<label class="switch" title="${proj ? 'Toggle mount or open sync/mount sheet' : 'Toggle global symlink'}">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="handleMatrixToggle('${skill.id}', '${a.id}', this.checked, ${isAvail})" />
+            <span class="slider"></span>
+          </label>`;
+
+      return `
+        <div class="matrix-row">
+          <div class="agent-cell">${a.name}</div>
+          <div class="path-cell">${a.rel}/${skill.name}</div>
+          <div class="state-cell">${stateTag}</div>
+          ${control}
+        </div>
+      `;
+    }).join('');
+
+    tabBody = `
+      <div class="card">
+        <div class="card-head">
+          <span>${proj ? 'Project Agent Mount Matrix' : 'Global Agent Mount Matrix'}</span>
+          <span class="card-head-right">${proj ? `Default: ${proj.mountMode === 'personalSymlink' ? 'Personal Symlink + exclude' : 'Install Copy'} · Sync: ${proj.syncMode === 'relativeSymlink' ? 'Relative Link' : 'Copy'}` : '~/.skillx/library/' + skill.name}</span>
+        </div>
+        ${rows}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>SKILL.md Preview &amp; Metadata</span><span class="card-head-right">~${skill.tokens} metadata tokens / turn</span></div>
+        <div style="padding:14px;color:var(--text-secondary);font-size:12.5px;white-space:pre-line;">${skill.body}</div>
+      </div>
+    `;
+  }
+
+  pane.innerHTML = `
+    <div class="inspector-head">
+      <div class="head-row">
+        <div>
+          <div class="skill-title">
+            <span>${skill.name}</span>
+            ${badgeHTML(skill)}
+            <span class="pill local" style="font-family:var(--font-mono)">v${skill.version}</span>
+            ${gitPill}
+          </div>
+          <div class="skill-desc">${skill.desc}</div>
+        </div>
+        <div class="action-bar">${headerButtons}</div>
+      </div>
+      ${banners}
+      ${tabsHTML}
+    </div>
+    <div class="detail-body">${tabBody}</div>
+  `;
+}
+
+function renderBudgetView(pane) {
+  const proj = currentProject();
+  const mode = proj ? state.budgetMode : 'global';
+
+  const rowsData = PROJECT_AGENTS.map(a => {
+    const globalBase = a.id === 'claude-code' ? 11400 : (a.id === 'agents-shared' ? 9800 : (a.id === 'codex' ? 10400 : (a.id === 'opencode' ? 12100 : (a.id === 'gemini' ? 10900 : 4200))));
+    const pSkills = proj ? (state.projectSkills[proj.id] || []) : [];
+    const effIds = new Set([a.id, ...a.inherits]);
+    let projTok = 0, projCnt = 0, shadowedCnt = 0, shadowedTok = 0;
+    pSkills.forEach(s => {
+      if (Object.keys(s.mounts||{}).some(k => effIds.has(k))) {
+        projTok += s.tokens;
+        projCnt += 1;
+        if (s.shadowsGlobal) { shadowedCnt += 1; shadowedTok += 95; }
+      }
+    });
+    const effGlobal = Math.max(0, globalBase - shadowedTok);
+    const total = mode === 'project' ? projTok : (mode === 'global' ? globalBase : effGlobal + projTok);
+    return { agent: a, globalTok: effGlobal, projTok, shadowedCnt, projCnt, total };
+  });
+
+  const maxScale = Math.max(17000, ...rowsData.map(r => r.total));
+
+  pane.innerHTML = `
+    <div class="inspector-head">
+      <div class="head-row">
+        <div>
+          <div class="skill-title">
+            <span>Context Budget &amp; Health</span>
+            ${proj ? `<span class="pill repo">${proj.name} · Effective Total (Global + Project)</span>` : `<span class="pill sx">Global (~)</span>`}
+          </div>
+          <div class="skill-desc">Startup system-prompt metadata tokens per agent turn. Deduplicates shadowed global skills and inherited <code>.agents/skills</code> mounts.</div>
+        </div>
+        ${proj ? `
+          <div class="seg-tabs" style="margin-top:0">
+            <button class="seg-tab ${mode==='total'?'active':''}" onclick="state.budgetMode='total';renderDetail()">Effective Total</button>
+            <button class="seg-tab ${mode==='project'?'active':''}" onclick="state.budgetMode='project';renderDetail()">Project Only</button>
+            <button class="seg-tab ${mode==='global'?'active':''}" onclick="state.budgetMode='global';renderDetail()">Global Base</button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+    <div class="detail-body">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Effective Active Skills</div>
+          <div class="kpi-val">${proj ? '174' : '168'}</div>
+          <div class="kpi-sub">${proj ? '168 global + 6 project (−2 shadowed)' : 'Across 7 global roots'}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Project-Local Load</div>
+          <div class="kpi-val" style="color:var(--cyan-text)">+${proj ? '648t' : '0t'}</div>
+          <div class="kpi-sub">Deduplicated via .agents/skills</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Shadowed Global Skills</div>
+          <div class="kpi-val" style="color:var(--amber-text)">${proj ? '2' : '0'}</div>
+          <div class="kpi-sub">code-review-strict, clockify</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Project Drift / Git Warnings</div>
+          <div class="kpi-val" style="color:var(--amber-text)">${proj ? '1 / 0' : '0 / 0'}</div>
+          <div class="kpi-sub">0 unexcluded personal symlinks</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>Per-Agent Metadata Token Budget (${mode === 'total' ? 'Global + Project Total' : mode === 'project' ? 'Project Only' : 'Global Base'})</span>
+          <div class="legend">
+            <span><span class="leg-dot" style="background:var(--indigo)"></span>Global Base (ak + ext + SX)</span>
+            <span><span class="leg-dot" style="background:var(--cyan)"></span>Project Additions</span>
+            <span><span class="leg-dot" style="background:var(--amber)"></span>15k Soft Limit</span>
+          </div>
+        </div>
+        ${rowsData.map(r => {
+          const gW = mode === 'project' ? 0 : (r.globalTok / maxScale * 100);
+          const pW = mode === 'global' ? 0 : (r.projTok / maxScale * 100);
+          const markerLeft = (15000 / maxScale * 100);
+          return `
+            <div class="budget-row">
+              <div class="budget-top">
+                <div style="display:flex;align-items:center;gap:8px;font-weight:600;">
+                  <span>${r.agent.name}</span>
+                  ${r.agent.inherits.length ? `<span class="pill local">+ inherited .agents</span>` : ''}
+                  ${r.shadowedCnt > 0 && mode === 'total' ? `<span class="pill shadow">-${r.shadowedCnt} shadowed</span>` : ''}
+                </div>
+                <div style="font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;">~${r.total.toLocaleString()} tokens</div>
+              </div>
+              <div class="bar-track">
+                <div class="bar-seg" style="width:${gW}%;background:var(--indigo);opacity:0.82"></div>
+                <div class="bar-seg" style="width:${pW}%;background:var(--cyan)"></div>
+                <div class="soft-marker" style="left:${markerLeft}%"></div>
+              </div>
+              <div class="budget-foot">
+                <span>global: ~${r.globalTok.toLocaleString()}t</span>
+                <span style="color:var(--cyan-text)">project: +${r.projTok.toLocaleString()}t (${r.projCnt} skills)</span>
+                <span>budget headroom: ${(15000 - r.total).toLocaleString()}t</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// Matrix Toggle Handler
+function handleMatrixToggle(skillId, agentId, desired, isAvail) {
+  const proj = currentProject();
+  if (!proj) {
+    showToast(desired ? `Mounted '${skillId}'` : `Unmounted '${skillId}'`, `Global symlink updated for ${agentId}`);
+    return;
+  }
+  if (isAvail) {
+    openMountModal(skillId, [agentId]);
+    return;
+  }
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === skillId);
+  if (!skill) return;
+  if (desired) {
+    if (skill.ownership === 'sx') openMountModal(skill.name, [agentId]);
+    else openSyncModal(skill.id, Object.keys(skill.mounts)[0], [agentId]);
+  } else {
+    const m = skill.mounts[agentId];
+    if (m?.kind === 'sxSymlink' || m?.kind === 'relSymlink') {
+      delete skill.mounts[agentId];
+      showToast(`Unmounted '${skill.name}' from ${agentId}`, m.kind === 'sxSymlink' ? 'POSIX unlink() + cleaned .git/info/exclude' : 'Removed relative symlink');
+      renderAll();
+    } else {
+      openDeleteModal(skill.id);
+    }
+  }
+}
+
+// ===== MODAL SHEETS =====
+function openModal(html) {
+  document.getElementById('modalBox').innerHTML = html;
+  document.getElementById('modalBackdrop').classList.add('open');
+}
+function closeModal() {
+  document.getElementById('modalBackdrop').classList.remove('open');
+  renderAll();
+}
+
+// 1. Mount from Library Sheet (Configurable Mode!)
+let mountDraft = {};
+function openMountModal(skillName, preselectedAgents) {
+  const proj = currentProject();
+  if (!proj) return;
+  mountDraft = {
+    skillName,
+    mode: proj.mountMode,
+    autoExclude: proj.autoGitExclude,
+    agents: new Set(preselectedAgents || ['claude-code', 'agents-shared'])
+  };
+  renderMountModal();
+}
+
+function renderMountModal() {
+  const proj = currentProject();
+  const selectedList = Array.from(mountDraft.agents);
+  const steps = [
+    `<div class="dry-step"><span class="dry-tag guard">GUARD</span><span>Verified '${mountDraft.skillName}' unprotected in ${proj.name}/skills-lock.json &amp; .agentkit/state</span></div>`
+  ];
+  selectedList.forEach(aid => {
+    const a = PROJECT_AGENTS.find(x => x.id === aid);
+    if (mountDraft.mode === 'personalSymlink') {
+      steps.push(`<div class="dry-step"><span class="dry-tag link">SYMLINK</span><span>${a.rel}/${mountDraft.skillName} → ~/.skillx/library/${mountDraft.skillName}</span></div>`);
+      if (mountDraft.autoExclude) {
+        steps.push(`<div class="dry-step"><span class="dry-tag git">EXCLUDE</span><span>Add '${a.rel}/${mountDraft.skillName}' to .git/info/exclude (SkillX marker block)</span></div>`);
+      }
+    } else {
+      steps.push(`<div class="dry-step"><span class="dry-tag copy">COPY</span><span>Copy dereferenced ~/.skillx/library/${mountDraft.skillName} → ${a.rel}/${mountDraft.skillName} (strip .git, team-committable)</span></div>`);
+    }
+  });
+
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Mount '${mountDraft.skillName}' into ${proj.name}</div>
+      <div class="modal-sub">Choose how this Global Library skill should be materialized inside <code>${proj.rootPath}</code>.</div>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="field-label">Mount Mode (Configurable)</div>
+        <div class="mode-grid">
+          <div class="mode-card ${mountDraft.mode==='personalSymlink'?'active':''}" onclick="mountDraft.mode='personalSymlink';renderMountModal()">
+            <div class="mode-card-title">🔗 Personal Symlink</div>
+            <div class="mode-card-desc">Live-linked to ~/.skillx/library. Uses <code>.git/info/exclude</code> so git status stays clean.</div>
+          </div>
+          <div class="mode-card ${mountDraft.mode==='repoCopy'?'active':''}" onclick="mountDraft.mode='repoCopy';renderMountModal()">
+            <div class="mode-card-title">📄 Install Copy (Team)</div>
+            <div class="mode-card-desc">Standalone files inside project repo — safe to commit &amp; share with teammates / CI.</div>
+          </div>
+        </div>
+      </div>
+
+      ${mountDraft.mode === 'personalSymlink' ? `
+        <label class="check-item">
+          <input type="checkbox" ${mountDraft.autoExclude?'checked':''} onchange="mountDraft.autoExclude=this.checked;renderMountModal()" />
+          <span>Automatically add mount paths to <code>.git/info/exclude</code> (never touches team <code>.gitignore</code>)</span>
+        </label>
+      ` : ''}
+
+      <div>
+        <div class="field-label">Target Project Agent Directories</div>
+        <div class="check-grid">
+          ${PROJECT_AGENTS.map(a => `
+            <label class="check-item">
+              <input type="checkbox" ${mountDraft.agents.has(a.id)?'checked':''} onchange="this.checked?mountDraft.agents.add('${a.id}'):mountDraft.agents.delete('${a.id}');renderMountModal()" />
+              <span><strong>${a.name}</strong> <span style="color:var(--text-tertiary);font-family:var(--font-mono);font-size:10.5px">${a.rel}</span></span>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+
+      <div>
+        <div class="field-label">Dry-Run Execution Plan</div>
+        <div class="dryrun-box">${steps.join('')}</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" ${selectedList.length===0?'disabled':''} onclick="confirmMount()">Confirm &amp; Mount (${selectedList.length})</button>
+    </div>
+  `);
+}
+
+function confirmMount() {
+  const proj = currentProject();
+  const libSkill = state.globalSkills.find(s => s.name === mountDraft.skillName);
+  const arr = state.projectSkills[proj.id];
+  let existing = arr.find(s => s.name === mountDraft.skillName);
+  const mounts = existing ? { ...existing.mounts } : {};
+  mountDraft.agents.forEach(aid => {
+    mounts[aid] = mountDraft.mode === 'personalSymlink'
+      ? { kind: 'sxSymlink', target: `~/.skillx/library/${mountDraft.skillName}`, git: mountDraft.autoExclude ? 'excluded' : 'untracked', hash: '99af01c' }
+      : { kind: 'copy', git: 'untracked', hash: '99af01c' };
+  });
+  if (existing) {
+    existing.mounts = mounts;
+  } else {
+    arr.unshift({
+      id: mountDraft.skillName,
+      name: mountDraft.skillName,
+      ownership: mountDraft.mode === 'personalSymlink' ? 'sx' : 'sxCopy',
+      version: libSkill?.version || '1.0.0',
+      tokens: libSkill?.tokens || 90,
+      desc: libSkill?.desc || 'Mounted from SkillX Library.',
+      gitState: mountDraft.mode === 'personalSymlink' ? (mountDraft.autoExclude ? 'excluded' : 'untracked') : 'untracked',
+      shadowsGlobal: true,
+      drifted: false,
+      mounts,
+      body: libSkill?.body || ''
+    });
+  }
+  state.navSection = 'all';
+  state.selectedSkillId = mountDraft.skillName;
+  closeModal();
+  showToast(
+    `Mounted '${mountDraft.skillName}' into ${proj.name}`,
+    mountDraft.mode === 'personalSymlink'
+      ? `Symlinked across ${mountDraft.agents.size} agent(s)${mountDraft.autoExclude ? ' · .git/info/exclude updated' : ''}`
+      : `Installed team-committable copy into ${mountDraft.agents.size} agent dir(s)`
+  );
+}
+
+// 2. Promote to Global Library Sheet
+function openPromoteModal(skillId) {
+  const proj = currentProject();
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === skillId);
+  if (!skill) return;
+  const existsInLib = state.globalSkills.some(s => s.name === skill.name && s.inLibrary);
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Promote '${skill.name}' to Global Library</div>
+      <div class="modal-sub">Copies this project skill into <code>~/.skillx/library/${skill.name}</code> with a Git snapshot. <strong>Project repo files stay 100% untouched.</strong></div>
+    </div>
+    <div class="modal-body">
+      ${existsInLib ? `<div class="banner warn" style="margin-top:0"><div><div class="banner-title">⚠ '${skill.name}' already exists in ~/.skillx/library/</div><div class="banner-sub">Promoting will update the Global Library copy and record a new Git snapshot (previous version remains rollback-safe in History).</div></div></div>` : ''}
+      <div>
+        <div class="field-label">Dry-Run Execution Plan</div>
+        <div class="dryrun-box">
+          <div class="dry-step"><span class="dry-tag guard">GUARD</span><span>Verified no escaping internal symlinks &amp; global lockfiles healthy</span></div>
+          <div class="dry-step"><span class="dry-tag copy">COPY</span><span>Copy dereferenced ${proj.rootPath}/.agents/skills/${skill.name} → ~/.skillx/library/${skill.name}</span></div>
+          <div class="dry-step"><span class="dry-tag git">GIT</span><span>Commit snapshot in ~/.skillx/library/.git ("Promote '${skill.name}' from ${proj.name}")</span></div>
+          <div class="dry-step"><span class="dry-tag guard">SAFE</span><span>Zero writes to ${proj.rootPath} (SHA-256 invariant)</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" onclick="confirmPromote('${skill.id}')">Confirm &amp; Promote</button>
+    </div>
+  `);
+}
+
+function confirmPromote(skillId) {
+  const proj = currentProject();
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === skillId);
+  if (skill && !state.globalSkills.some(s => s.name === skill.name)) {
+    state.globalSkills.unshift({
+      id: skill.name, name: skill.name, ownership: 'sx', version: skill.version,
+      tokens: skill.tokens, desc: skill.desc, mounts: {}, inLibrary: true, drifted: false, body: skill.body
+    });
+  }
+  closeModal();
+  showToast(`Promoted '${skill.name}' to ~/.skillx/library/`, `Committed Git snapshot · ${proj.name} repo untouched`);
+}
+
+// 3. Intra-Project Sync Sheet (Relative Symlink vs Copy!)
+let syncDraft = {};
+function openSyncModal(skillId, sourceAgentId, preTargets) {
+  const proj = currentProject();
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === skillId);
+  if (!skill) return;
+  const mountedIds = Object.keys(skill.mounts || {});
+  const src = sourceAgentId || mountedIds[0] || 'agents-shared';
+  const defaultTargets = preTargets || (mountedIds.filter(id => id !== src).length ? mountedIds.filter(id => id !== src) : ['claude-code']);
+  syncDraft = {
+    skillId,
+    skillName: skill.name,
+    sourceAgentId: src,
+    mode: proj.syncMode,
+    targets: new Set(defaultTargets.filter(id => id !== src))
+  };
+  renderSyncModal();
+}
+
+function renderSyncModal() {
+  const proj = currentProject();
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === syncDraft.skillId);
+  const srcAgent = PROJECT_AGENTS.find(a => a.id === syncDraft.sourceAgentId);
+  const targetsArr = Array.from(syncDraft.targets);
+  const steps = [
+    `<div class="dry-step"><span class="dry-tag guard">GUARD</span><span>Verified '${skill.name}' unprotected &amp; zero symlink cycles inside ${proj.name}</span></div>`
+  ];
+  targetsArr.forEach(tid => {
+    const t = PROJECT_AGENTS.find(a => a.id === tid);
+    const hasExisting = !!(skill.mounts || {})[tid];
+    if (hasExisting) {
+      steps.push(`<div class="dry-step"><span class="dry-tag warn">BACKUP</span><span>Backup existing ${t.rel}/${skill.name} → ~/.skillx/backups/project-${proj.name}/</span></div>`);
+    }
+    if (syncDraft.mode === 'relativeSymlink') {
+      const relTarget = `../../${srcAgent.rel}/${skill.name}`;
+      steps.push(`<div class="dry-step"><span class="dry-tag link">REL LINK</span><span>${t.rel}/${skill.name} → ${relTarget} (Git-portable)</span></div>`);
+    } else {
+      steps.push(`<div class="dry-step"><span class="dry-tag copy">COPY</span><span>Copy ${srcAgent.rel}/${skill.name} → ${t.rel}/${skill.name}</span></div>`);
+    }
+  });
+
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Intra-Project Sync — '${skill.name}'</div>
+      <div class="modal-sub">Sync canonical source across agent directories inside <strong>${proj.name}</strong> without moving files out of the repo.</div>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="field-label">Canonical Source Agent inside ${proj.name}</div>
+        <select class="scope-select" onchange="syncDraft.sourceAgentId=this.value;syncDraft.targets.delete(this.value);renderSyncModal()">
+          ${Object.keys(skill.mounts || {}).map(aid => {
+            const a = PROJECT_AGENTS.find(x => x.id === aid);
+            return `<option value="${aid}" ${aid===syncDraft.sourceAgentId?'selected':''}>${a.name} (${a.rel}/${skill.name})</option>`;
+          }).join('')}
+        </select>
+      </div>
+
+      <div>
+        <div class="field-label">Sync Mode (Configurable)</div>
+        <div class="mode-grid">
+          <div class="mode-card ${syncDraft.mode==='relativeSymlink'?'active':''}" onclick="syncDraft.mode='relativeSymlink';renderSyncModal()">
+            <div class="mode-card-title">↪ Relative Symlink (Git-portable)</div>
+            <div class="mode-card-desc">Creates <code>../../${srcAgent.rel}/${skill.name}</code>. Single source of truth, works on CI &amp; teammates.</div>
+          </div>
+          <div class="mode-card ${syncDraft.mode==='copy'?'active':''}" onclick="syncDraft.mode='copy';renderSyncModal()">
+            <div class="mode-card-title">📄 Copy Files</div>
+            <div class="mode-card-desc">Copies standalone files to each target agent dir (for environments avoiding symlinks).</div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="field-label">Destination Agents</div>
+        <div class="check-grid">
+          ${PROJECT_AGENTS.filter(a => a.id !== syncDraft.sourceAgentId).map(a => `
+            <label class="check-item">
+              <input type="checkbox" ${syncDraft.targets.has(a.id)?'checked':''} onchange="this.checked?syncDraft.targets.add('${a.id}'):syncDraft.targets.delete('${a.id}');renderSyncModal()" />
+              <span><strong>${a.name}</strong> <span style="color:var(--text-tertiary);font-family:var(--font-mono);font-size:10.5px">${a.rel}</span></span>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+
+      <div>
+        <div class="field-label">Dry-Run Execution Plan</div>
+        <div class="dryrun-box">${steps.join('')}</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" ${targetsArr.length===0?'disabled':''} onclick="confirmSync()">Confirm &amp; Sync (${targetsArr.length})</button>
+    </div>
+  `);
+}
+
+function confirmSync() {
+  const proj = currentProject();
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === syncDraft.skillId);
+  const srcAgent = PROJECT_AGENTS.find(a => a.id === syncDraft.sourceAgentId);
+  syncDraft.targets.forEach(tid => {
+    skill.mounts[tid] = syncDraft.mode === 'relativeSymlink'
+      ? { kind: 'relSymlink', target: `../../${srcAgent.rel}/${skill.name}`, git: 'tracked', hash: 'a94f21c' }
+      : { kind: 'copy', git: 'tracked', hash: 'a94f21c' };
+  });
+  skill.drifted = false;
+  skill.differingFiles = [];
+  closeModal();
+  showToast(
+    `Synced '${skill.name}' inside ${proj.name}`,
+    syncDraft.mode === 'relativeSymlink'
+      ? `Linked ${syncDraft.targets.size} agent(s) via portable relative symlink`
+      : `Copied into ${syncDraft.targets.size} agent dir(s) · Drift resolved`
+  );
+}
+
+// 4. Scoped Safe Delete Sheet
+function openDeleteModal(skillId) {
+  const proj = currentProject();
+  const skill = (state.projectSkills[proj.id] || []).find(s => s.id === skillId);
+  if (!skill) return;
+  const steps = [
+    `<div class="dry-step"><span class="dry-tag guard">SCOPE</span><span>Strictly isolated to ${proj.rootPath}. ~/.skillx/library/${skill.name} &amp; Global mounts are UNTOUCHED.</span></div>`
+  ];
+  if (skill.gitState === 'tracked') {
+    steps.push(`<div class="dry-step"><span class="dry-tag warn">GIT</span><span>This skill is tracked by Git in '${proj.name}'. Removing will appear in git status.</span></div>`);
+  }
+  Object.entries(skill.mounts || {}).forEach(([aid, m]) => {
+    const a = PROJECT_AGENTS.find(x => x.id === aid);
+    if (m.kind === 'sxSymlink' || m.kind === 'relSymlink') {
+      steps.push(`<div class="dry-step"><span class="dry-tag link">UNLINK</span><span>POSIX unlink ${a.rel}/${skill.name}</span></div>`);
+    } else {
+      steps.push(`<div class="dry-step"><span class="dry-tag trash">TRASH</span><span>Move ${a.rel}/${skill.name} → macOS Trash</span></div>`);
+    }
+  });
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Delete '${skill.name}' from ${proj.name}</div>
+      <div class="modal-sub">Removes mounts/files only inside this project. Global Library and other projects are never modified.</div>
+    </div>
+    <div class="modal-body">
+      <div class="dryrun-box">${steps.join('')}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn danger" onclick="confirmDelete('${skill.id}')">Remove from Project</button>
+    </div>
+  `);
+}
+
+function confirmDelete(skillId) {
+  const proj = currentProject();
+  state.projectSkills[proj.id] = (state.projectSkills[proj.id] || []).filter(s => s.id !== skillId);
+  state.selectedSkillId = state.projectSkills[proj.id][0]?.id || null;
+  closeModal();
+  showToast(`Removed '${skillId}' from ${proj.name}`, 'Global ~/.skillx/library/ untouched');
+}
+
+// 5. Add Project Modal (Manual)
+function openAddProjectModal() {
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Add Project Workspace (Manual)</div>
+      <div class="modal-sub">Select a local repository folder. Validated against system/credential denylist (~/.ssh, ~/.skillx, ~/.agentkit).</div>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="field-label">Project Folder Path</div>
+        <input class="search-input" id="newProjPath" value="~/Desktop/Projects/web-console" style="font-family:var(--font-mono)" />
+      </div>
+      <div>
+        <div class="field-label">Display Name</div>
+        <input class="search-input" id="newProjName" value="web-console" />
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" onclick="confirmAddProject()">Add &amp; Open Project</button>
+    </div>
+  `);
+}
+
+function confirmAddProject() {
+  const path = document.getElementById('newProjPath').value.trim();
+  const name = document.getElementById('newProjName').value.trim() || 'new-project';
+  const id = 'proj-' + Date.now();
+  state.projects.push({
+    id, name, rootPath: path, gitBranch: 'main', isGitRepo: true,
+    mountMode: 'personalSymlink', autoGitExclude: true, syncMode: 'relativeSymlink'
+  });
+  state.projectSkills[id] = [];
+  closeModal();
+  switchScope(id);
+}
+
+// 6. Project Settings Modal
+function openProjectSettings() {
+  const proj = currentProject();
+  if (!proj) return;
+  openModal(`
+    <div class="modal-head">
+      <div class="modal-title">Project Settings — ${proj.name}</div>
+      <div class="modal-sub"><code>${proj.rootPath}</code> · Configure default Mount Mode, Git exclusion, and Intra-Project Sync Mode.</div>
+    </div>
+    <div class="modal-body">
+      <div>
+        <div class="field-label">Default Mount Mode (Library → Project)</div>
+        <div class="mode-grid">
+          <div class="mode-card ${proj.mountMode==='personalSymlink'?'active':''}" onclick="currentProject().mountMode='personalSymlink';openProjectSettings()">
+            <div class="mode-card-title">🔗 Personal Symlink</div>
+            <div class="mode-card-desc">Link to ~/.skillx/library with optional .git/info/exclude</div>
+          </div>
+          <div class="mode-card ${proj.mountMode==='repoCopy'?'active':''}" onclick="currentProject().mountMode='repoCopy';openProjectSettings()">
+            <div class="mode-card-title">📄 Install Copy (Team)</div>
+            <div class="mode-card-desc">Copy files directly into repo for Git sharing</div>
+          </div>
+        </div>
+      </div>
+
+      <label class="check-item">
+        <input type="checkbox" ${proj.autoGitExclude?'checked':''} onchange="currentProject().autoGitExclude=this.checked;openProjectSettings()" />
+        <span>Auto-manage <code>.git/info/exclude</code> for Personal Symlinks (supports Git worktrees)</span>
+      </label>
+
+      <div>
+        <div class="field-label">Default Intra-Project Sync Mode</div>
+        <div class="mode-grid">
+          <div class="mode-card ${proj.syncMode==='relativeSymlink'?'active':''}" onclick="currentProject().syncMode='relativeSymlink';openProjectSettings()">
+            <div class="mode-card-title">↪ Relative Symlink</div>
+            <div class="mode-card-desc">Portable <code>../../.agents/skills/&lt;name&gt;</code> links</div>
+          </div>
+          <div class="mode-card ${proj.syncMode==='copy'?'active':''}" onclick="currentProject().syncMode='copy';openProjectSettings()">
+            <div class="mode-card-title">📄 Copy Files</div>
+            <div class="mode-card-desc">Independent file copies across agent dirs</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" onclick="closeModal();showToast('Project settings saved','Updated ~/.skillx/projects.json (0600)')">Save &amp; Apply</button>
+    </div>
+  `);
+}
+
+function jumpScenario(name) {
+  if (name === 'project-drift') {
+    state.activeScope = 'proj-skillx'; state.navSection = 'all'; state.selectedSkillId = 'swiftui-audit'; state.inspectorTab = 'diff';
+    renderAll();
+  } else if (name === 'mount-library') {
+    state.activeScope = 'proj-skillx'; state.navSection = 'availableLibrary'; state.selectedSkillId = 'postgres-perf'; state.inspectorTab = 'overview';
+    renderAll(); openMountModal('postgres-perf');
+  } else if (name === 'promote') {
+    state.activeScope = 'proj-skillx'; state.navSection = 'all'; state.selectedSkillId = 'swiftui-audit'; state.inspectorTab = 'overview';
+    renderAll(); openPromoteModal('swiftui-audit');
+  } else if (name === 'budget') {
+    state.activeScope = 'proj-skillx'; state.navSection = 'budget'; state.budgetMode = 'total';
+    renderAll();
+  }
+}
+
+function renderAll() {
+  renderScopeSwitcher();
+  renderSidebar();
+  renderList();
+  renderDetail();
+}
+
+renderAll();
+</script>
+</body>
+</html>

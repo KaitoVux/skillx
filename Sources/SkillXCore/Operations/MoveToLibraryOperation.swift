@@ -193,8 +193,8 @@ public struct MoveToLibraryOperation: Sendable {
                 let stagingURL = paths.libraryDirectory.appendingPathComponent(".staging-\(UUID().uuidString)", isDirectory: true)
                 defer { try? fm.removeItem(at: stagingURL) }
 
-                try copyDereferencedDirectory(from: resolvedSource, to: stagingURL)
-                try stripNestedGitMetadata(in: stagingURL)
+                try Self.copyDereferencedDirectory(from: resolvedSource, to: stagingURL)
+                try Self.stripNestedGitMetadata(in: stagingURL)
 
                 if fm.fileExists(atPath: libraryDest.path) {
                     let prevHold = paths.libraryDirectory.appendingPathComponent(".prev-\(UUID().uuidString)", isDirectory: true)
@@ -295,8 +295,12 @@ public struct MoveToLibraryOperation: Sendable {
 
     /// Copies directory contents from an already-canonicalized source with visited `(st_dev, st_ino)`
     /// cycle detection so internal directory symlink loops cannot explode disk usage (Review #9).
-    private func copyDereferencedDirectory(from source: URL, to destination: URL) throws {
+    static func copyDereferencedDirectory(from source: URL, to destination: URL) throws {
         let fm = FileManager.default
+        let canonicalSourceRoot = RootPathValidator.canonicalize(source)
+        let sourcePrefix = canonicalSourceRoot.path.hasSuffix("/")
+            ? canonicalSourceRoot.path
+            : canonicalSourceRoot.path + "/"
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)
 
         struct DirID: Hashable { let dev: dev_t; let ino: ino_t }
@@ -324,15 +328,31 @@ public struct MoveToLibraryOperation: Sendable {
                     try fm.createDirectory(at: childDst, withIntermediateDirectories: true)
                     try copyNode(src: item, dst: childDst, depth: depth + 1)
                 } else if mode == S_IFLNK {
-                    let target = RootPathValidator.canonicalize(item)
+                    // Fail closed on hop exhaustion, unresolved symlinks, or targets escaping source root (Review C1)
+                    let strict = RootPathValidator.canonicalizeStrict(item)
+                    guard strict.fullyResolved,
+                          strict.url.path == canonicalSourceRoot.path || strict.url.path.hasPrefix(sourcePrefix) else {
+                        throw GuardError.escapingInternalSymlink(
+                            skillName: canonicalSourceRoot.lastPathComponent,
+                            relativePath: name
+                        )
+                    }
+                    let target = strict.url
                     var tStat = stat()
-                    guard stat(target.path, &tStat) == 0 else { continue }
-                    if (tStat.st_mode & S_IFMT) == S_IFDIR {
+                    guard lstat(target.path, &tStat) == 0 else { continue }
+                    let targetMode = tStat.st_mode & S_IFMT
+                    guard targetMode != S_IFLNK else {
+                        throw GuardError.escapingInternalSymlink(
+                            skillName: canonicalSourceRoot.lastPathComponent,
+                            relativePath: name
+                        )
+                    }
+                    if targetMode == S_IFDIR {
                         let targetID = DirID(dev: tStat.st_dev, ino: tStat.st_ino)
                         guard !activeAncestors.contains(targetID) else { continue }
                         try fm.createDirectory(at: childDst, withIntermediateDirectories: true)
                         try copyNode(src: target, dst: childDst, depth: depth + 1)
-                    } else {
+                    } else if targetMode == S_IFREG {
                         try fm.copyItem(at: target, to: childDst)
                     }
                 } else if mode == S_IFREG {
@@ -341,10 +361,10 @@ public struct MoveToLibraryOperation: Sendable {
             }
         }
 
-        try copyNode(src: source, dst: destination, depth: 0)
+        try copyNode(src: canonicalSourceRoot, dst: destination, depth: 0)
     }
 
-    private func stripNestedGitMetadata(in directory: URL) throws {
+    static func stripNestedGitMetadata(in directory: URL) throws {
         let fm = FileManager.default
         let gitNames: Set<String> = [".git", ".gitmodules", ".gitattributes"]
         if let enumerator = fm.enumerator(at: directory, includingPropertiesForKeys: nil) {
@@ -361,7 +381,7 @@ public struct MoveToLibraryOperation: Sendable {
         }
     }
 
-    private static func findSensitiveFiles(in directory: URL) -> [String] {
+    static func findSensitiveFiles(in directory: URL) -> [String] {
         let fm = FileManager.default
         var found: [String] = []
         let canonicalRoot = RootPathValidator.canonicalize(directory)
@@ -383,7 +403,7 @@ public struct MoveToLibraryOperation: Sendable {
         return found.sorted()
     }
 
-    private static func backupTimestampFormatter() -> String {
+    static func backupTimestampFormatter() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"

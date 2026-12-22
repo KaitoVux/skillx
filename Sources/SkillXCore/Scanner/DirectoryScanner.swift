@@ -286,6 +286,373 @@ public struct DirectoryScanner: Sendable {
         )
     }
 
+    // MARK: - Project-Scope Read-Only Scan (Red-Team S1 / F2)
+
+    /// Scans a manually registered `ProjectWorkspace`'s enabled project-relative agent roots
+    /// without merging `~/.skillx/library/` slots into project instances (preventing ownership,
+    /// drift, and `primarySourceURL` corruption — Red-Team F2).
+    public func scanProject(
+        workspace: ProjectWorkspace,
+        globalSkillNames: Set<String> = [],
+        includeAvailableLibrary: Bool = true
+    ) -> ProjectScanResult {
+        let start = CFAbsoluteTimeGetCurrent()
+        let fm = FileManager.default
+        let projectRoot = workspace.resolvedRootURL(homeDirectory: paths.homeDirectory)
+        let canonicalProject = RootPathValidator.canonicalize(projectRoot)
+        let projectPrefix = canonicalProject.path.hasSuffix("/") ? canonicalProject.path : canonicalProject.path + "/"
+        let canonicalLibrary = RootPathValidator.canonicalize(paths.libraryDirectory).path
+        let canonicalLibraryPrefix = canonicalLibrary.hasSuffix("/") ? canonicalLibrary : canonicalLibrary + "/"
+
+        let resolver = CompositeOwnershipResolver.forScope(.project(workspace), paths: paths)
+        let repoInfo = GitProjectHelper.resolveRepository(for: canonicalProject)
+        let isGitRepo = (repoInfo != nil)
+
+        // 1. Discover slots strictly inside verified project agent roots (Red-Team S1)
+        var slots: [DiscoveredSlot] = []
+        var escapedErrors: [String] = []
+        for target in workspace.agentTargets where target.isEnabled {
+            guard (try? RootPathValidator.validateProjectRelativeSkillsPath(target.relativeSkillsPath)) != nil else {
+                continue
+            }
+            let unresolved = target.unresolvedURL(projectRoot: canonicalProject)
+            guard fm.fileExists(atPath: unresolved.path) else {
+                continue
+            }
+            do {
+                let verifiedRoot = try PreflightGuard.verifyProjectAgentRoot(unresolved, inside: canonicalProject)
+                slots.append(contentsOf: discoverSlots(
+                    in: verifiedRoot,
+                    agentId: target.id,
+                    agentDisplayName: target.displayName,
+                    isLibraryRoot: false
+                ))
+            } catch {
+                escapedErrors.append(error.localizedDescription)
+            }
+        }
+
+        // 2. Single-pass parallel directory inspection deduplicated by canonical path
+        var uniqueDirs: [String: (url: URL, expectedName: String)] = [:]
+        for slot in slots where !slot.isBrokenSymlink {
+            if let resolved = slot.resolvedPath, uniqueDirs[resolved.path] == nil {
+                uniqueDirs[resolved.path] = (resolved, slot.skillName.rawValue)
+            }
+        }
+        let workList = Array(uniqueDirs.values)
+        let inspectedLock = OSAllocatedUnfairLock(initialState: [String: InspectedDirectory]())
+        let parserCopy = parser
+        DispatchQueue.concurrentPerform(iterations: workList.count) { idx in
+            let item = workList[idx]
+            if let inspected = Self.inspectDirectorySinglePass(
+                at: item.url,
+                expectedDirectoryName: item.expectedName,
+                parser: parserCopy
+            ) {
+                inspectedLock.withLock { map in
+                    map[item.url.path] = inspected
+                }
+            }
+        }
+        let inspectedByCanonical = inspectedLock.withLock { $0 }
+        let manifestCacheByCanonical = inspectedByCanonical.mapValues(\.fileHashes)
+
+        let validSlots = slots.filter { slot in
+            if slot.isBrokenSymlink { return true }
+            guard let resolved = slot.resolvedPath else { return false }
+            return inspectedByCanonical[resolved.path] != nil
+        }
+
+        // 3. Batch-probe Git tracking state for all discovered project skill paths (1 fast pass)
+        var relPathBySlotPath: [String: String] = [:]
+        var allRelPaths: [String] = []
+        for slot in validSlots {
+            let slotPath = slot.path.standardizedFileURL.path
+            if slotPath.hasPrefix(projectPrefix) {
+                let rel = String(slotPath.dropFirst(projectPrefix.count))
+                relPathBySlotPath[slotPath] = rel
+                allRelPaths.append(rel)
+            }
+        }
+        let gitStateByRelPath: [String: GitTrackingState] = isGitRepo
+            ? GitProjectHelper.inspectGitStates(projectRoot: canonicalProject, relativePaths: allRelPaths)
+            : [:]
+
+        // 4. Classify ownership strictly within project scope
+        let contexts = validSlots.map { slot in
+            OwnershipContext(
+                skillName: slot.skillName,
+                instancePath: slot.path,
+                resolvedPath: slot.resolvedPath,
+                rootPath: slot.rootPath,
+                isSymlink: slot.isSymlink,
+                libraryDirectory: paths.libraryDirectory
+            )
+        }
+        let ownershipOutput = resolver.resolveAll(contexts)
+
+        // 5. Group project instances by SkillName
+        var instancesBySkill: [SkillName: [SkillInstance]] = [:]
+        for slot in validSlots {
+            let tier = ownershipOutput.tiersByInstancePath[slot.path.path] ?? .unmanagedLocal
+            let mountState: MountState
+            if slot.isBrokenSymlink {
+                mountState = .brokenSymlink(target: slot.symlinkRawDestination ?? "")
+            } else if slot.isSymlink, let resolved = slot.resolvedPath {
+                if let rawDest = slot.symlinkRawDestination, !rawDest.hasPrefix("/") {
+                    mountState = .relativeSymlink(rawTarget: rawDest, resolved: resolved)
+                } else {
+                    mountState = .symlink(target: resolved)
+                }
+            } else if tier.isAgentKit {
+                mountState = .agentKitCopy
+            } else {
+                mountState = .copy
+            }
+
+            let slotPath = slot.path.standardizedFileURL.path
+            let gitState: GitTrackingState = isGitRepo
+                ? (relPathBySlotPath[slotPath].flatMap { gitStateByRelPath[$0] } ?? .unknown)
+                : .nonGitRepo
+
+            let inspected = slot.resolvedPath.flatMap { inspectedByCanonical[$0.path] }
+            let instance = SkillInstance(
+                agentId: slot.agentId,
+                agentDisplayName: slot.agentDisplayName,
+                path: slot.path,
+                resolvedPath: slot.resolvedPath,
+                mountState: mountState,
+                ownership: tier,
+                skillMDHash: inspected?.skillMDHash,
+                treeHash: inspected?.treeHash,
+                modifiedAt: inspected?.modifiedAt,
+                diskBytes: inspected?.diskBytes ?? 0,
+                hasSensitiveFiles: !(inspected?.sensitiveFiles.isEmpty ?? true),
+                sensitiveFiles: inspected?.sensitiveFiles ?? [],
+                frontmatter: inspected?.frontmatter,
+                scopeKey: workspace.scopeKey,
+                gitTrackingState: gitState
+            )
+            instancesBySkill[slot.skillName, default: []].append(instance)
+        }
+
+        // 6. Build project SkillRecords
+        var projectRecords: [SkillRecord] = []
+        projectRecords.reserveCapacity(instancesBySkill.count)
+
+        for (skillName, projInstances) in instancesBySkill {
+            let sortedByPrecedence = projInstances.sorted {
+                $0.ownership.aggregationPrecedence > $1.ownership.aggregationPrecedence
+            }
+            let recordOwnership = sortedByPrecedence.first?.ownership ?? .unmanagedLocal
+            let sortedInstances = projInstances.sorted { $0.agentDisplayName < $1.agentDisplayName }
+            let primaryFrontmatter = sortedInstances.first(where: { $0.frontmatter != nil })?.frontmatter
+
+            let displayName = primaryFrontmatter?.name ?? skillName.rawValue
+            let description = primaryFrontmatter?.description ?? ""
+            let version = primaryFrontmatter?.version
+
+            let drift: DriftSummary
+            if recordOwnership.skipsDriftTracking {
+                drift = DriftSummary(isDrifted: false, differingSiblingFiles: [])
+            } else {
+                drift = driftAnalyzer.analyzeDrift(
+                    instances: sortedInstances,
+                    precomputedManifests: manifestCacheByCanonical
+                )
+            }
+
+            var findings: [SkillHealthFinding] = []
+            if let fmFindings = primaryFrontmatter?.validationFindings {
+                findings.append(contentsOf: fmFindings)
+            } else {
+                findings.append(SkillHealthFinding(
+                    severity: .error,
+                    code: "skillmd.missing",
+                    message: "No readable SKILL.md found."
+                ))
+            }
+
+            for inst in sortedInstances {
+                if case .brokenSymlink(let target) = inst.mountState {
+                    findings.append(SkillHealthFinding(
+                        severity: .error,
+                        code: "symlink.broken",
+                        message: "Broken symlink in \(inst.agentDisplayName) -> \(target)",
+                        agentId: inst.agentId
+                    ))
+                }
+                // Warn if a personal symlink to ~/.skillx/library/ is untracked (not excluded) inside a Git repo
+                if isGitRepo,
+                   case .symlink(let target) = inst.mountState,
+                   RootPathValidator.canonicalize(target).path.hasPrefix(canonicalLibraryPrefix),
+                   inst.gitTrackingState == .untracked {
+                    findings.append(SkillHealthFinding(
+                        severity: .warning,
+                        code: "symlink.unexcluded_in_git",
+                        message: "Personal library symlink in \(inst.agentDisplayName) is untracked in Git. Add to .git/info/exclude to avoid committing host-local paths.",
+                        agentId: inst.agentId
+                    ))
+                }
+            }
+
+            if drift.isDrifted {
+                let extra = drift.differingSiblingFiles.isEmpty
+                    ? ""
+                    : " (\(drift.differingSiblingFiles.count) file(s) differ)"
+                findings.append(SkillHealthFinding(
+                    severity: .warning,
+                    code: "content.drifted",
+                    message: "Content diverged across project agent directories\(extra)."
+                ))
+            }
+
+            let shadowsGlobal = globalSkillNames.contains(skillName.rawValue)
+            if shadowsGlobal {
+                findings.append(SkillHealthFinding(
+                    severity: .info,
+                    code: "project.shadows_global",
+                    message: "Overrides global skill '\(skillName.rawValue)' when agents run inside \(workspace.name)."
+                ))
+            }
+
+            let mountedAgentIds = Set(
+                sortedInstances
+                    .filter { $0.mountState.isMounted && !$0.mountState.isBroken }
+                    .map(\.agentId)
+            )
+            for target in workspace.agentTargets where target.isEnabled && !target.inheritedRootIds.isEmpty {
+                guard mountedAgentIds.contains(target.id) else { continue }
+                for inheritedId in target.inheritedRootIds where mountedAgentIds.contains(inheritedId) {
+                    let sharedName = workspace.agentTargets.first(where: { $0.id == inheritedId })?.displayName ?? inheritedId
+                    findings.append(SkillHealthFinding(
+                        severity: .info,
+                        code: "mount.redundant_with_shared",
+                        message: "Mounted in both \(target.displayName) and \(sharedName). \(target.displayName) reads \(sharedName) automatically.",
+                        agentId: target.id
+                    ))
+                }
+            }
+
+            let sensitiveUnion = Array(Set(sortedInstances.flatMap(\.sensitiveFiles))).sorted()
+            let tokens = tokenEstimator.estimateSkillTokens(name: displayName, description: description)
+            var seenCanonical = Set<String>()
+            var totalBytes: Int64 = 0
+            for inst in sortedInstances where !inst.mountState.isBroken {
+                let canon = RootPathValidator.canonicalize(inst.resolvedPath ?? inst.path).path
+                if seenCanonical.insert(canon).inserted {
+                    totalBytes += inst.diskBytes
+                }
+            }
+
+            // Summarize Git state across instances: tracked > untracked > ignoredOrExcluded > nonGitRepo
+            let gitSummary: GitTrackingState = {
+                if !isGitRepo { return .nonGitRepo }
+                let states = Set(sortedInstances.map(\.gitTrackingState))
+                if states.contains(.tracked) { return .tracked }
+                if states.contains(.untracked) { return .untracked }
+                if states.contains(.ignoredOrExcluded) { return .ignoredOrExcluded }
+                return .unknown
+            }()
+
+            // Only attach `libraryPath` when this skill is actually mounted from ~/.skillx/library/ (Red-Team F2)
+            let mountedLibPath: URL? = sortedInstances.contains(where: {
+                $0.ownership.isSkillXManaged && !$0.mountState.isBroken
+            }) ? paths.libraryDirectory.appendingPathComponent(skillName.rawValue, isDirectory: true) : nil
+
+            projectRecords.append(SkillRecord(
+                name: skillName,
+                displayName: displayName,
+                description: description,
+                version: version,
+                ownership: recordOwnership,
+                libraryPath: mountedLibPath,
+                instances: sortedInstances,
+                isDrifted: drift.isDrifted,
+                differingSiblingFiles: drift.differingSiblingFiles,
+                healthFindings: findings,
+                estimatedMetadataTokens: tokens,
+                totalDiskBytes: totalBytes,
+                hasSensitiveFiles: !sensitiveUnion.isEmpty,
+                sensitiveFiles: sensitiveUnion,
+                frontmatter: primaryFrontmatter,
+                scopeKey: workspace.scopeKey,
+                shadowsGlobalSkill: shadowsGlobal,
+                isAvailableFromLibraryOnly: false,
+                gitTrackingSummary: gitSummary
+            ))
+        }
+        projectRecords.sort { $0.name < $1.name }
+
+        // 7. Separately discover unmounted skills in `~/.skillx/library/` for "Available to Mount" (Red-Team F2)
+        var availableLibraryRecords: [SkillRecord] = []
+        if includeAvailableLibrary && fm.fileExists(atPath: paths.libraryDirectory.path) {
+            let presentNames = Set(projectRecords.map(\.name))
+            let libSlots = discoverSlots(
+                in: paths.libraryDirectory,
+                agentId: SkillRecord.libraryAgentId,
+                agentDisplayName: "SkillX Library",
+                isLibraryRoot: true
+            ).filter { !presentNames.contains($0.skillName) && !$0.isBrokenSymlink }
+
+            let libInspectedLock = OSAllocatedUnfairLock(initialState: [String: InspectedDirectory]())
+            DispatchQueue.concurrentPerform(iterations: libSlots.count) { idx in
+                let slot = libSlots[idx]
+                if let resolved = slot.resolvedPath,
+                   let inspected = Self.inspectDirectorySinglePass(
+                       at: resolved,
+                       expectedDirectoryName: slot.skillName.rawValue,
+                       parser: parserCopy
+                   ) {
+                    libInspectedLock.withLock { $0[resolved.path] = inspected }
+                }
+            }
+            let libInspectedMap = libInspectedLock.withLock { $0 }
+
+            for slot in libSlots {
+                guard let resolved = slot.resolvedPath,
+                      let inspected = libInspectedMap[resolved.path] else { continue }
+                let displayName = inspected.frontmatter?.name ?? slot.skillName.rawValue
+                let description = inspected.frontmatter?.description ?? ""
+                let tokens = tokenEstimator.estimateSkillTokens(name: displayName, description: description)
+                availableLibraryRecords.append(SkillRecord(
+                    name: slot.skillName,
+                    displayName: displayName,
+                    description: description,
+                    version: inspected.frontmatter?.version,
+                    ownership: .skillXLibrary,
+                    libraryPath: slot.path,
+                    instances: [],
+                    isDrifted: false,
+                    differingSiblingFiles: [],
+                    healthFindings: inspected.frontmatter?.validationFindings ?? [],
+                    estimatedMetadataTokens: tokens,
+                    totalDiskBytes: inspected.diskBytes,
+                    hasSensitiveFiles: !inspected.sensitiveFiles.isEmpty,
+                    sensitiveFiles: inspected.sensitiveFiles,
+                    frontmatter: inspected.frontmatter,
+                    scopeKey: workspace.scopeKey,
+                    shadowsGlobalSkill: false,
+                    isAvailableFromLibraryOnly: true,
+                    gitTrackingSummary: .nonGitRepo
+                ))
+            }
+            availableLibraryRecords.sort { $0.name < $1.name }
+        }
+
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+        return ProjectScanResult(
+            projectSkills: projectRecords,
+            availableLibrarySkills: availableLibraryRecords,
+            lockfileErrors: ownershipOutput.lockfileErrors,
+            isGitRepository: isGitRepo,
+            gitBranch: repoInfo?.currentBranch,
+            escapedAgentRootErrors: escapedErrors,
+            scannedAt: Date(),
+            durationMs: elapsedMs
+        )
+    }
+
     // MARK: - Lazy Directory Tree Builder (Red-Team F5/F12)
 
     public func buildFileTree(at rootURL: URL) -> SkillFileNode {
@@ -328,8 +695,9 @@ public struct DirectoryScanner: Sendable {
                 let mode = st.st_mode & S_IFMT
 
                 if mode == S_IFLNK {
-                    let resolved = RootPathValidator.canonicalize(url)
-                    let escapes = resolved.path != canonicalRoot.path && !resolved.path.hasPrefix(canonicalRootPrefix)
+                    let strict = RootPathValidator.canonicalizeStrict(url)
+                    let resolved = strict.url
+                    let escapes = !strict.fullyResolved || (resolved.path != canonicalRoot.path && !resolved.path.hasPrefix(canonicalRootPrefix))
                     var targetSize = Int64(st.st_size)
                     var targetExec = false
                     if !escapes {
