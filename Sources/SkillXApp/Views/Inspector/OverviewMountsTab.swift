@@ -21,15 +21,26 @@ struct OverviewMountsTab: View {
     // MARK: - Agent Mount Matrix Card (Prototype 4-column single-line grid)
 
     private var agentMatrixCard: some View {
-        VStack(spacing: 0) {
+        let isInheritedGlobal = store.isInheritedFromGlobal(skill)
+        let displayTargets = isInheritedGlobal
+            ? store.settings.targets.filter(\.isEnabled)
+            : store.activeDisplayTargets.filter(\.isEnabled)
+
+        return VStack(spacing: 0) {
             // Card Header bar inside the card
             HStack {
-                Text(store.activeScope.isProject ? "PROJECT AGENT MOUNT MATRIX" : "AGENT MOUNT MATRIX")
+                Text(isInheritedGlobal
+                     ? "GLOBAL AGENT MOUNTS (INHERITED)"
+                     : (store.activeScope.isProject ? "PROJECT AGENT MOUNT MATRIX" : "AGENT MOUNT MATRIX"))
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.5)
                     .foregroundStyle(.tertiary)
                 Spacer()
-                if skill.isProtected {
+                if isInheritedGlobal {
+                    Label("Read-only in Project view", systemImage: "globe")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DesignTokens.accentPrimary)
+                } else if skill.isProtected {
                     Label("Locked by external manager", systemImage: "lock.fill")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(DesignTokens.ownershipColor(for: skill.ownership))
@@ -53,11 +64,11 @@ struct OverviewMountsTab: View {
 
             Divider().overlay(DesignTokens.borderSubtle)
 
-            ForEach(Array(store.activeDisplayTargets.filter(\.isEnabled).enumerated()), id: \.element.id) { index, target in
+            ForEach(Array(displayTargets.enumerated()), id: \.element.id) { index, target in
                 if index > 0 {
                     Divider().overlay(DesignTokens.borderSubtle)
                 }
-                agentRow(for: target)
+                agentRow(for: target, isInheritedGlobal: isInheritedGlobal)
             }
         }
         .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
@@ -69,7 +80,7 @@ struct OverviewMountsTab: View {
     }
 
     @ViewBuilder
-    private func agentRow(for target: AgentTarget) -> some View {
+    private func agentRow(for target: AgentTarget, isInheritedGlobal: Bool) -> some View {
         let instance = skill.agentInstances.first { $0.agentId == target.id }
         let state = instance?.mountState ?? .notMounted
         let inherited = store.inheritedInstance(of: skill, for: target)
@@ -81,7 +92,8 @@ struct OverviewMountsTab: View {
         }()
         let displayPath: String = {
             if isInheritedOnly, let inherited {
-                if let ws = store.activeScope.projectWorkspace,
+                if !isInheritedGlobal,
+                   let ws = store.activeScope.projectWorkspace,
                    let inheritedTarget = ws.agentTargets.first(where: { $0.id == inherited.agentId }) {
                     return "\(inheritedTarget.relativeSkillsPath) (inherited)"
                 }
@@ -90,7 +102,8 @@ struct OverviewMountsTab: View {
                 }
                 return "\(inherited.agentDisplayName) (inherited)"
             }
-            if let ws = store.activeScope.projectWorkspace,
+            if !isInheritedGlobal,
+               let ws = store.activeScope.projectWorkspace,
                let projTarget = ws.agentTargets.first(where: { $0.id == target.id }) {
                 return projTarget.relativeSkillsPath
             }
@@ -118,10 +131,10 @@ struct OverviewMountsTab: View {
             // Col 3: State Tag (196pt with fixedSize pills so text never wraps mid-word)
             HStack(spacing: 6) {
                 if isInheritedOnly {
-                    inheritedSharedPill(inherited!)
+                    inheritedSharedPill(inherited!, isInheritedGlobal: isInheritedGlobal)
                 } else {
                     mountStatePill(state)
-                    if store.activeScope.isProject, let inst = instance, let gitLabel = inst.gitTrackingState.badgeLabel {
+                    if store.activeScope.isProject && !isInheritedGlobal, let inst = instance, let gitLabel = inst.gitTrackingState.badgeLabel {
                         let color: Color = inst.gitTrackingState == .tracked
                             ? DesignTokens.gitTracked
                             : (inst.gitTrackingState == .ignoredOrExcluded ? DesignTokens.statusSyncedText : DesignTokens.statusDriftedText)
@@ -152,7 +165,13 @@ struct OverviewMountsTab: View {
 
             // Col 4: Lock or Switch (52pt)
             Group {
-                if skill.isProtected {
+                if isInheritedGlobal {
+                    Image(systemName: "globe")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.tertiary)
+                        .help("Inherited from Global Scope (~) — switch to Global to change mounts")
+                        .accessibilityLabel("Inherited from Global Scope")
+                } else if skill.isProtected {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 11.5))
                         .foregroundStyle(DesignTokens.ownershipColor(for: skill.ownership))
@@ -225,12 +244,13 @@ struct OverviewMountsTab: View {
     }
 
     @ViewBuilder
-    private func inheritedSharedPill(_ inherited: SkillInstance) -> some View {
+    private func inheritedSharedPill(_ inherited: SkillInstance, isInheritedGlobal: Bool = false) -> some View {
         let isAk = inherited.ownership.isAgentKit
         let fg = isAk ? DesignTokens.ownerAgentKit : DesignTokens.ownerExternal
         let bg = isAk ? DesignTokens.ownerAgentKit.opacity(0.14) : DesignTokens.surfaceHover
         let inheritedShortRoot: String = {
-            if let ws = store.activeScope.projectWorkspace,
+            if !isInheritedGlobal,
+               let ws = store.activeScope.projectWorkspace,
                let t = ws.agentTargets.first(where: { $0.id == inherited.agentId }) {
                 return t.relativeSkillsPath.replacingOccurrences(of: "/skills", with: "")
             }

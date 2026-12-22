@@ -19,11 +19,19 @@ struct SidebarView: View {
                     if store.activeScope.isProject {
                         navGroup("PROJECT") {
                             navButton(
-                                title: "All in Project",
+                                title: "All Active",
                                 symbol: "square.stack.3d.up",
-                                count: store.totalSkillCount,
+                                count: store.effectiveTotalSkillCount,
                                 badgeStyle: .neutral,
                                 section: .allSkills
+                            )
+                            navButton(
+                                title: "Project Only",
+                                symbol: "folder.badge.gearshape",
+                                symbolColor: DesignTokens.projectScopeText,
+                                count: store.totalSkillCount,
+                                badgeStyle: store.totalSkillCount > 0 ? .cyan : .neutral,
+                                section: .projectOnly
                             )
                             navButton(
                                 title: "Repo Local",

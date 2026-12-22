@@ -20,6 +20,8 @@ struct SkillInspectorView: View {
 
                 if skill.isAvailableFromLibraryOnly {
                     availableLibraryBanner
+                } else if store.isInheritedFromGlobal(skill) {
+                    inheritedGlobalBanner
                 } else if skill.isProtected {
                     ownershipGuardBanner
                 } else if skill.isDrifted {
@@ -64,7 +66,7 @@ struct SkillInspectorView: View {
     }
 
     private var visibleTabs: [InspectorTab] {
-        if skill.isAvailableFromLibraryOnly {
+        if skill.isAvailableFromLibraryOnly || store.isInheritedFromGlobal(skill) {
             return [.overview, .files]
         }
         if skill.ownership.skipsDriftTracking {
@@ -94,6 +96,19 @@ struct SkillInspectorView: View {
                         .tracking(-0.3)
 
                     OwnershipBadge(tier: skill.ownership, isProjectScope: skill.isProjectScope, isAvailableOnly: skill.isAvailableFromLibraryOnly)
+
+                    if store.isInheritedFromGlobal(skill) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("Inherited from Global")
+                        }
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(DesignTokens.accentPrimary.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                        .foregroundStyle(DesignTokens.accentPrimary)
+                    }
 
                     if let version = skill.version {
                         Text("v\(version)")
@@ -166,7 +181,35 @@ struct SkillInspectorView: View {
                 }
 
                 if store.activeScope.isProject {
-                    if skill.isAvailableFromLibraryOnly {
+                    if store.isInheritedFromGlobal(skill) {
+                        Button {
+                            store.openInGlobal(skill: skill)
+                        } label: {
+                            Label("Manage in Global", systemImage: "globe")
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .frame(height: 29)
+                                .background(DesignTokens.surfaceElevated, in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(DesignTokens.borderStrong, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Switch to Global Scope (~) and open '\(skill.name.rawValue)'")
+
+                        if skill.ownership.isSkillXManaged {
+                            Button {
+                                store.requestMountToProject(skillName: skill.name)
+                            } label: {
+                                Label("Mount in Project…", systemImage: "plus.square.on.square")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 29)
+                                    .background(DesignTokens.accentPrimary, in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(store.isLockfileGuardTripped)
+                        }
+                    } else if skill.isAvailableFromLibraryOnly {
                         Button {
                             store.requestMountToProject(skillName: skill.name)
                         } label: {
@@ -412,6 +455,34 @@ struct SkillInspectorView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 9)
                 .stroke(DesignTokens.statusDrifted.opacity(0.32), lineWidth: 1)
+        )
+    }
+
+    private var inheritedGlobalBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "globe")
+                .foregroundStyle(DesignTokens.accentPrimary)
+                .font(.system(size: 14))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Inherited from Global Scope (~)")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("Active automatically inside \(store.activeScope.displayName) via your global agent directories. Read-only here to prevent accidental global changes.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Manage in Global") {
+                store.openInGlobal(skill: skill)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(DesignTokens.accentPrimary.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(DesignTokens.accentPrimary.opacity(0.28), lineWidth: 1)
         )
     }
 

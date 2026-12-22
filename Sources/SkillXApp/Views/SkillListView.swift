@@ -90,26 +90,37 @@ struct SkillListView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 2) {
-                            ForEach(items) { skill in
-                                let isSelected = store.selectedSkillID == skill.id
-                                let isInheritedInView: Bool = {
-                                    if case .agent(let agentId) = store.sidebarSelection {
-                                        return store.isSkillInheritedOnly(skill, forAgentId: agentId)
+                            let hasInheritedGlobal = store.activeScope.isProject && items.contains(where: { store.isInheritedFromGlobal($0) })
+                            if hasInheritedGlobal {
+                                let projectItems = items.filter { !store.isInheritedFromGlobal($0) }
+                                let globalItems = items.filter { store.isInheritedFromGlobal($0) }
+
+                                if !projectItems.isEmpty {
+                                    sectionHeader(
+                                        title: "IN PROJECT",
+                                        count: projectItems.count,
+                                        dotColor: DesignTokens.projectScope
+                                    )
+                                    ForEach(projectItems) { skill in
+                                        skillListRow(skill)
                                     }
-                                    return false
-                                }()
-                                SkillRowView(
-                                    skill: skill,
-                                    isSelected: isSelected,
-                                    isInheritedViaShared: isInheritedInView
-                                )
-                                    .id(skill.id)
-                                    .onTapGesture {
-                                        store.selectedSkillID = skill.id
-                                        if store.sidebarSelection == .contextBudget {
-                                            store.sidebarSelection = .allSkills
-                                        }
+                                }
+
+                                if !globalItems.isEmpty {
+                                    sectionHeader(
+                                        title: "INHERITED FROM GLOBAL",
+                                        count: globalItems.count,
+                                        symbol: "globe"
+                                    )
+                                    .padding(.top, projectItems.isEmpty ? 0 : 8)
+                                    ForEach(globalItems) { skill in
+                                        skillListRow(skill)
                                     }
+                                }
+                            } else {
+                                ForEach(items) { skill in
+                                    skillListRow(skill)
+                                }
                             }
                         }
                         .padding(6)
@@ -137,18 +148,34 @@ struct SkillListView: View {
                         .font(.system(size: 11))
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
+                } else if store.activeScope.isProject && (store.sidebarSelection == .allSkills || store.sidebarSelection == .contextBudget) {
+                    let projInList = items.filter { !store.isInheritedFromGlobal($0) }.count
+                    let globInList = items.count - projInList
+                    Text("\(items.count) active (\(projInList) project · \(globInList) global)")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
                 } else if case .agent(let agentId) = store.sidebarSelection {
-                    let inherited = store.inheritedSkillCount(forAgentId: agentId)
-                    if inherited > 0 {
-                        Text("\(items.count) skills (\(inherited) via .agents)")
+                    if store.activeScope.isProject {
+                        let projInList = items.filter { !store.isInheritedFromGlobal($0) }.count
+                        let globInList = items.count - projInList
+                        Text("\(items.count) active (\(projInList) project · \(globInList) global)")
                             .font(.system(size: 11))
                             .monospacedDigit()
                             .foregroundStyle(.tertiary)
                     } else {
-                        Text("\(items.count) of \(store.totalSkillCount) skills")
-                            .font(.system(size: 11))
-                            .monospacedDigit()
-                            .foregroundStyle(.tertiary)
+                        let inherited = store.inheritedSkillCount(forAgentId: agentId)
+                        if inherited > 0 {
+                            Text("\(items.count) skills (\(inherited) via .agents)")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                        } else {
+                            Text("\(items.count) of \(store.totalSkillCount) skills")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 } else {
                     Text("\(items.count) of \(store.totalSkillCount) skills")
@@ -174,6 +201,54 @@ struct SkillListView: View {
         }
     }
 
+    @ViewBuilder
+    private func skillListRow(_ skill: SkillRecord) -> some View {
+        let isSelected = store.selectedSkillID == skill.id
+        let isInheritedGlobal = store.isInheritedFromGlobal(skill)
+        let isInheritedInView: Bool = {
+            guard !isInheritedGlobal else { return false }
+            if case .agent(let agentId) = store.sidebarSelection {
+                return store.isSkillInheritedOnly(skill, forAgentId: agentId)
+            }
+            return false
+        }()
+        SkillRowView(
+            skill: skill,
+            isSelected: isSelected,
+            isInheritedViaShared: isInheritedInView,
+            isInheritedFromGlobal: isInheritedGlobal
+        )
+        .id(skill.id)
+        .onTapGesture {
+            store.selectedSkillID = skill.id
+            if store.sidebarSelection == .contextBudget {
+                store.sidebarSelection = .allSkills
+            }
+        }
+    }
+
+    private func sectionHeader(title: String, count: Int, dotColor: Color? = nil, symbol: String? = nil) -> some View {
+        HStack(spacing: 5) {
+            if let dotColor {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 6, height: 6)
+            } else if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            Text("\(title) (\(count))")
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.5)
+                .foregroundStyle(.tertiary)
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 3)
+    }
+
     private func moveSelection(by delta: Int, in items: [SkillRecord], proxy: ScrollViewProxy) {
         guard !items.isEmpty else { return }
         if let currentID = store.selectedSkillID,
@@ -193,6 +268,7 @@ private struct SkillRowView: View {
     let skill: SkillRecord
     let isSelected: Bool
     var isInheritedViaShared: Bool = false
+    var isInheritedFromGlobal: Bool = false
     @State private var isHovered: Bool = false
 
     var body: some View {
@@ -202,10 +278,18 @@ private struct SkillRowView: View {
                 statusDot
                 Text(skill.name.rawValue)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(isInheritedFromGlobal ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                if skill.shadowsGlobalSkill && !skill.isAvailableFromLibraryOnly {
+                if isInheritedFromGlobal {
+                    Text("Global")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(DesignTokens.surfaceHover, in: RoundedRectangle(cornerRadius: 4))
+                        .foregroundStyle(.tertiary)
+                        .help("Inherited from Global Scope (~) — read-only in Project view")
+                } else if skill.shadowsGlobalSkill && !skill.isAvailableFromLibraryOnly {
                     Text("Shadow")
                         .font(.system(size: 9.5, weight: .semibold))
                         .padding(.horizontal, 5)

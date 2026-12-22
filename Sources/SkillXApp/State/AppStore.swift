@@ -6,6 +6,7 @@ import SkillXCore
 
 enum SidebarSection: Hashable, Sendable {
     case allSkills
+    case projectOnly
     case skillXLibrary
     case unmanagedLocal
     case availableInLibrary
@@ -161,8 +162,9 @@ final class AppStore {
 
     var currentSectionTitle: String {
         switch sidebarSelection {
-        case .allSkills: return activeScope.isProject ? "All in Project" : "All Skills"
-        case .skillXLibrary: return activeScope.isProject ? "Mounted from Library" : "SkillX Library"
+        case .allSkills: return activeScope.isProject ? "All Active" : "All Skills"
+        case .projectOnly: return "Project Only"
+        case .skillXLibrary: return activeScope.isProject ? "From Library" : "SkillX Library"
         case .unmanagedLocal: return activeScope.isProject ? "Repo Local" : "Unmanaged Local"
         case .availableInLibrary: return "Available in Library"
         case .drifted: return "Drifted"
@@ -173,6 +175,11 @@ final class AppStore {
             return activeDisplayTargets.first(where: { $0.id == agentId })?.displayName ?? agentId
         case .contextBudget: return "Context Budget"
         }
+    }
+
+    /// True when `skill` is a Global skill shown read-only inside an active Project workspace.
+    func isInheritedFromGlobal(_ skill: SkillRecord) -> Bool {
+        activeScope.isProject && !skill.isProjectScope && !skill.isAvailableFromLibraryOnly
     }
 
     /// Targets for the active scope (global roots in Global scope; project-relative roots in Project scope).
@@ -212,6 +219,7 @@ final class AppStore {
     private var watcherTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var hasStarted: Bool = false
+    private var pendingSelectionIDAfterScan: String?
     @ObservationIgnored private var cachedGlobalSkills: [SkillRecord] = []
     @ObservationIgnored private let scanQueue = DispatchQueue(label: "dev.skillx.scanner", qos: .userInitiated)
 
@@ -253,7 +261,9 @@ final class AppStore {
     // MARK: - Cached Derived State (Recomputed only on scan/settings/filter change)
 
     private(set) var filteredSkills: [SkillRecord] = []
+    private(set) var inheritedGlobalSkills: [SkillRecord] = []
     private(set) var totalSkillCount: Int = 0
+    private(set) var effectiveTotalSkillCount: Int = 0
     private(set) var skillXCount: Int = 0
     private(set) var unmanagedCount: Int = 0
     private(set) var driftedCount: Int = 0
@@ -266,6 +276,9 @@ final class AppStore {
     @ObservationIgnored private var enabledTargetIDs: Set<String> = []
     @ObservationIgnored private var effectiveRootIDsByAgent: [String: Set<String>] = [:]
     @ObservationIgnored private var agentSkillCounts: [String: Int] = [:]
+    @ObservationIgnored private var agentProjectSkillCounts: [String: Int] = [:]
+    @ObservationIgnored private var agentGlobalSkillCounts: [String: Int] = [:]
+    @ObservationIgnored private var agentGlobalSkillIDs: [String: Set<String>] = [:]
     @ObservationIgnored private var agentInheritedOnlyIDs: [String: Set<String>] = [:]
     @ObservationIgnored private var searchIndexByID: [String: String] = [:]
 
@@ -295,16 +308,22 @@ final class AppStore {
         }
         effectiveRootIDsByAgent = effectiveMap
 
-        var byID: [String: SkillRecord] = Dictionary(minimumCapacity: skills.count + availableLibrarySkills.count)
-        var searchMap: [String: String] = Dictionary(minimumCapacity: skills.count + availableLibrarySkills.count)
+        var byID: [String: SkillRecord] = Dictionary(minimumCapacity: skills.count + availableLibrarySkills.count + cachedGlobalSkills.count)
+        var searchMap: [String: String] = Dictionary(minimumCapacity: skills.count + availableLibrarySkills.count + cachedGlobalSkills.count)
         var sx = 0, unm = 0, drift = 0, health = 0, ak = 0, otherExt = 0
         var issues: [SkillRecord] = []
         var countsByAgent: [String: Int] = [:]
+        var projCountsByAgent: [String: Int] = [:]
+        var globCountsByAgent: [String: Int] = [:]
+        var globSkillIDsByAgent: [String: Set<String>] = [:]
         var inheritedSkillIDsByAgent: [String: Set<String>] = [:]
+        var projectNamesByAgent: [String: Set<SkillName>] = [:]
+        var allProjectNames: Set<SkillName> = []
 
         for skill in skills {
             byID[skill.id] = skill
             searchMap[skill.id] = "\(skill.name.rawValue)\n\(skill.displayName)\n\(skill.description)\n\(skill.ownership.displayLabel)".lowercased()
+            allProjectNames.insert(skill.name)
 
             if skill.ownership.isSkillXManaged { sx += 1 }
             if skill.ownership.isUnmanagedLocal { unm += 1 }
@@ -319,16 +338,76 @@ final class AppStore {
                 issues.append(skill)
             }
 
-            let mountedIds = Set(skill.agentInstances.compactMap { $0.mountState.isMounted ? $0.agentId : nil })
+            let activeInstances = skill.agentInstances.filter {
+                $0.mountState.isMounted && (activeScope.isProject ? !$0.mountState.isBroken : true)
+            }
+            let mountedIds = Set(activeInstances.map(\.agentId))
             for target in targetsForScope where target.isEnabled {
                 let effIds = effectiveMap[target.id] ?? [target.id]
                 if !mountedIds.isDisjoint(with: effIds) {
                     countsByAgent[target.id, default: 0] += 1
+                    if activeScope.isProject {
+                        projCountsByAgent[target.id, default: 0] += 1
+                        projectNamesByAgent[target.id, default: []].insert(skill.name)
+                    }
                 }
                 if let validInherited = inheritedOnlyMap[target.id],
                    !mountedIds.contains(target.id),
                    !mountedIds.isDisjoint(with: validInherited) {
                     inheritedSkillIDsByAgent[target.id, default: []].insert(skill.id)
+                }
+            }
+        }
+
+        // In Project scope, compute Inherited Global skills matching TokenEstimator.estimateEffectiveProjectTotal
+        var activeInheritedGlobal: [SkillRecord] = []
+        if let ws = activeScope.projectWorkspace {
+            let enabledGlobalTargets = settings.targets.filter(\.isEnabled)
+            let enabledGlobalById = Dictionary(uniqueKeysWithValues: enabledGlobalTargets.map { ($0.id, $0) })
+
+            var globalEffectiveRootIDsByProjAgent: [String: Set<String>] = [:]
+            var allMappedGlobalRootIDs: Set<String> = []
+            for projTarget in ws.agentTargets where projTarget.isEnabled {
+                var rootIDs: Set<String> = []
+                for gid in TokenEstimator.globalTargetIds(forProjectAgentId: projTarget.id) {
+                    guard let gt = enabledGlobalById[gid] else { continue }
+                    rootIDs.insert(gt.id)
+                    for inh in gt.inheritedRootIds where enabledGlobalById[inh] != nil {
+                        rootIDs.insert(inh)
+                    }
+                }
+                globalEffectiveRootIDsByProjAgent[projTarget.id] = rootIDs
+                allMappedGlobalRootIDs.formUnion(rootIDs)
+            }
+
+            for gSkill in cachedGlobalSkills {
+                let mountedGlobalRootIDs = Set(
+                    gSkill.agentInstances.compactMap { ($0.mountState.isMounted && !$0.mountState.isBroken) ? $0.agentId : nil }
+                )
+                guard !mountedGlobalRootIDs.isDisjoint(with: allMappedGlobalRootIDs) else { continue }
+
+                var usedByAnyView = false
+                if !allProjectNames.contains(gSkill.name) {
+                    activeInheritedGlobal.append(gSkill)
+                    usedByAnyView = true
+                }
+
+                for projTarget in ws.agentTargets where projTarget.isEnabled {
+                    if projectNamesByAgent[projTarget.id]?.contains(gSkill.name) == true {
+                        continue // Shadowed by project skill for this agent
+                    }
+                    let mappedRoots = globalEffectiveRootIDsByProjAgent[projTarget.id] ?? []
+                    if !mountedGlobalRootIDs.isDisjoint(with: mappedRoots) {
+                        globCountsByAgent[projTarget.id, default: 0] += 1
+                        countsByAgent[projTarget.id, default: 0] += 1
+                        globSkillIDsByAgent[projTarget.id, default: []].insert(gSkill.id)
+                        usedByAnyView = true
+                    }
+                }
+
+                if usedByAnyView {
+                    byID[gSkill.id] = gSkill
+                    searchMap[gSkill.id] = "\(gSkill.name.rawValue)\n\(gSkill.displayName)\n\(gSkill.description)\n\(gSkill.ownership.displayLabel)\nglobal".lowercased()
                 }
             }
         }
@@ -341,7 +420,9 @@ final class AppStore {
 
         skillsByID = byID
         searchIndexByID = searchMap
+        inheritedGlobalSkills = activeInheritedGlobal
         totalSkillCount = skills.count
+        effectiveTotalSkillCount = skills.count + activeInheritedGlobal.count
         skillXCount = sx
         unmanagedCount = unm
         driftedCount = drift
@@ -350,6 +431,9 @@ final class AppStore {
         otherExternalCount = otherExt
         actionableIssueSkills = issues
         agentSkillCounts = countsByAgent
+        agentProjectSkillCounts = projCountsByAgent
+        agentGlobalSkillCounts = globCountsByAgent
+        agentGlobalSkillIDs = globSkillIDsByAgent
         agentInheritedOnlyIDs = inheritedSkillIDsByAgent
     }
 
@@ -360,6 +444,8 @@ final class AppStore {
         case .availableInLibrary:
             result = availableLibrarySkills
         case .allSkills, .contextBudget:
+            result = activeScope.isProject ? (skills + inheritedGlobalSkills) : skills
+        case .projectOnly:
             result = skills
         case .skillXLibrary:
             result = skills.filter { $0.ownership.isSkillXManaged }
@@ -375,8 +461,19 @@ final class AppStore {
             result = skills.filter { $0.isProtected && !$0.ownership.isAgentKit }
         case .agent(let agentId):
             let effectiveIds = effectiveRootIds(forAgentId: agentId)
-            result = skills.filter { skill in
-                skill.agentInstances.contains { effectiveIds.contains($0.agentId) && $0.mountState.isMounted }
+            if activeScope.isProject {
+                let projectMatched = skills.filter { skill in
+                    skill.agentInstances.contains {
+                        effectiveIds.contains($0.agentId) && $0.mountState.isMounted && !$0.mountState.isBroken
+                    }
+                }
+                let globIDs = agentGlobalSkillIDs[agentId] ?? []
+                let globalMatched = cachedGlobalSkills.filter { globIDs.contains($0.id) }
+                result = projectMatched + globalMatched
+            } else {
+                result = skills.filter { skill in
+                    skill.agentInstances.contains { effectiveIds.contains($0.agentId) && $0.mountState.isMounted }
+                }
             }
         }
 
@@ -423,6 +520,14 @@ final class AppStore {
         agentSkillCounts[agentId] ?? 0
     }
 
+    func projectSkillCount(forAgentId agentId: String) -> Int {
+        agentProjectSkillCounts[agentId] ?? 0
+    }
+
+    func globalSkillCount(forAgentId agentId: String) -> Int {
+        agentGlobalSkillCounts[agentId] ?? 0
+    }
+
     func inheritedSkillCount(forAgentId agentId: String) -> Int {
         agentInheritedOnlyIDs[agentId]?.count ?? 0
     }
@@ -430,9 +535,12 @@ final class AppStore {
     /// Returns the inherited `SkillInstance` if `skill` is active in `target` via one of `target.inheritedRootIds`.
     func inheritedInstance(of skill: SkillRecord, for target: AgentTarget) -> SkillInstance? {
         guard !target.inheritedRootIds.isEmpty else { return nil }
+        let allowedEnabledIds: Set<String> = isInheritedFromGlobal(skill)
+            ? Set(settings.targets.filter(\.isEnabled).map(\.id))
+            : enabledTargetIDs
         return skill.agentInstances.first {
             target.inheritedRootIds.contains($0.agentId)
-                && enabledTargetIDs.contains($0.agentId)
+                && allowedEnabledIds.contains($0.agentId)
                 && $0.mountState.isMounted
                 && !$0.mountState.isBroken
         }
@@ -440,6 +548,18 @@ final class AppStore {
 
     func isSkillInheritedOnly(_ skill: SkillRecord, forAgentId agentId: String) -> Bool {
         agentInheritedOnlyIDs[agentId]?.contains(skill.id) ?? false
+    }
+
+    /// Switches to Global Scope and selects the given skill once the global scan finishes.
+    func openInGlobal(skill: SkillRecord) {
+        guard activeScope.isProject else {
+            selectedSkillID = skill.name.rawValue
+            return
+        }
+        switchScope(.global)
+        if !activeScope.isProject {
+            pendingSelectionIDAfterScan = skill.name.rawValue
+        }
     }
 
     // MARK: - Startup & Watcher Lifecycle
@@ -577,6 +697,13 @@ final class AppStore {
     }
 
     private func ensureValidSelectionAfterScan() {
+        if let pendingID = pendingSelectionIDAfterScan {
+            pendingSelectionIDAfterScan = nil
+            if skillsByID[pendingID] != nil {
+                selectedSkillID = pendingID
+                return
+            }
+        }
         if let currentID = selectedSkillID, skillsByID[currentID] == nil {
             selectedSkillID = filteredSkills.first?.id
         } else if selectedSkillID == nil {
@@ -676,6 +803,7 @@ final class AppStore {
         activeScope = newScope
         // Clear previous scope's transient state immediately so stale data never flashes (Review #8)
         skills = []
+        inheritedGlobalSkills = []
         availableLibrarySkills = []
         lockfileErrors = []
         escapedAgentRootErrors = []
