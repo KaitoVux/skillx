@@ -7,10 +7,13 @@ public enum GuardError: Error, LocalizedError, Equatable, Sendable {
     case lockfileUnreadable([LockfileError])
     case protectedByExternalManager(skillName: String, tier: OwnershipTier)
     case pathOutsideAllowedBoundary(String)
+    case symlinkedProjectAgentRoot(String)
     case escapingInternalSymlink(skillName: String, relativePath: String)
     case staleDryRunPlan(String)
     case agentDoesNotSupportSymlink(String)
     case sourceNotFound(String)
+    case circularSymlinkSync(String)
+    case personalSymlinkCannotBeRelativeSynced(String)
 
     public var errorDescription: String? {
         switch self {
@@ -21,6 +24,8 @@ public enum GuardError: Error, LocalizedError, Equatable, Sendable {
             return "Skill '\(skillName)' is protected by \(tier.displayLabel) and cannot be modified by SkillX."
         case .pathOutsideAllowedBoundary(let path):
             return "Path '\(path)' is outside SkillX's allowed canonical roots."
+        case .symlinkedProjectAgentRoot(let path):
+            return "Project agent directory '\(path)' resolves outside the project root and is blocked for safety."
         case .escapingInternalSymlink(let skillName, let relativePath):
             return "Skill '\(skillName)' contains symlink '\(relativePath)' escaping its skill directory."
         case .staleDryRunPlan(let reason):
@@ -29,6 +34,10 @@ public enum GuardError: Error, LocalizedError, Equatable, Sendable {
             return "Agent '\(agentId)' is configured as read-only / does not support symlink mounting."
         case .sourceNotFound(let path):
             return "Source skill directory not found at '\(path)'."
+        case .circularSymlinkSync(let reason):
+            return "Sync blocked to prevent symlink cycle: \(reason)"
+        case .personalSymlinkCannotBeRelativeSynced(let skillName):
+            return "'\(skillName)' is mounted as a Personal Symlink to ~/.skillx/library/. Use 'Mount from Library' to add it to other agents instead of Git-portable Relative Symlink sync."
         }
     }
 }
@@ -119,6 +128,128 @@ public struct PreflightGuard: Sendable {
         }
     }
 
+    /// Verifies that a project agent skills root (e.g. `<project>/.claude/skills`) resolves canonically
+    /// strictly inside `projectRoot` so symlinked parent directories (`<project>/.claude -> ~/.claude`)
+    /// can never escape project blast-radius boundaries (Red-Team S1).
+    public static func verifyProjectAgentRoot(
+        _ agentRootURL: URL,
+        inside projectRoot: URL
+    ) throws -> URL {
+        let canonicalProject = RootPathValidator.canonicalize(projectRoot)
+        let strict = RootPathValidator.canonicalizeStrict(agentRootURL)
+        guard strict.fullyResolved else {
+            throw GuardError.symlinkedProjectAgentRoot(agentRootURL.path)
+        }
+        let canonicalAgent = strict.url
+        let projectPrefix = canonicalProject.path.hasSuffix("/")
+            ? canonicalProject.path
+            : canonicalProject.path + "/"
+        guard canonicalAgent.path != canonicalProject.path,
+              canonicalAgent.path.hasPrefix(projectPrefix) else {
+            throw GuardError.symlinkedProjectAgentRoot(agentRootURL.path)
+        }
+        return canonicalAgent
+    }
+
+    /// Fail-closed preflight guard scoped strictly to a `ProjectWorkspace` (Red-Team S1/S3).
+    /// Reloads project lockfiles (`<project>/skills-lock.json` & `<project>/.agentkit/state/*`),
+    /// checks reverse-symlink protection inside the project, and verifies `skillName` is unprotected.
+    public func verifyMutableInProject(
+        skillName: SkillName,
+        workspace: ProjectWorkspace,
+        candidatePaths: [URL] = []
+    ) throws {
+        var allEnabledWorkspace = workspace
+        allEnabledWorkspace.agentTargets = workspace.agentTargets.map { t in
+            var copy = t
+            copy.isEnabled = true
+            return copy
+        }
+
+        let liveScan = scanner.scanProject(
+            workspace: allEnabledWorkspace,
+            globalSkillNames: [],
+            includeAvailableLibrary: false
+        )
+        if !liveScan.lockfileErrors.isEmpty {
+            throw GuardError.lockfileUnreadable(liveScan.lockfileErrors)
+        }
+        if let liveRecord = liveScan.projectSkills.first(where: { $0.name == skillName }),
+           liveRecord.isProtected {
+            throw GuardError.protectedByExternalManager(skillName: skillName.rawValue, tier: liveRecord.ownership)
+        }
+
+        let resolver = CompositeOwnershipResolver.forScope(.project(workspace), paths: paths)
+        if !resolver.allLockfileErrors.isEmpty {
+            throw GuardError.lockfileUnreadable(resolver.allLockfileErrors)
+        }
+
+        for path in candidatePaths {
+            let root = path.deletingLastPathComponent()
+            var st = stat()
+            let isSym = (lstat(path.path, &st) == 0) && ((st.st_mode & S_IFMT) == S_IFLNK)
+            let resolved: URL? = FileManager.default.fileExists(atPath: path.path)
+                ? RootPathValidator.canonicalize(path)
+                : nil
+            let ctx = OwnershipContext(
+                skillName: skillName,
+                instancePath: path,
+                resolvedPath: resolved,
+                rootPath: root,
+                isSymlink: isSym,
+                libraryDirectory: paths.libraryDirectory
+            )
+            let result = resolver.classifySingle(ctx)
+            if !result.errors.isEmpty {
+                throw GuardError.lockfileUnreadable(result.errors)
+            }
+            if result.tier.isProtected {
+                throw GuardError.protectedByExternalManager(skillName: skillName.rawValue, tier: result.tier)
+            }
+        }
+    }
+
+    /// Computes a portable component-wise POSIX relative path from `linkURL`'s parent directory
+    /// to `canonicalTargetURL`, ensuring both lie strictly inside `projectRoot` (Red-Team F3).
+    public static func computeRelativeSymlinkPath(
+        from linkURL: URL,
+        to canonicalTargetURL: URL,
+        inside projectRoot: URL
+    ) throws -> String {
+        let canonicalProject = RootPathValidator.canonicalize(projectRoot)
+        let projectPrefix = canonicalProject.path.hasSuffix("/")
+            ? canonicalProject.path
+            : canonicalProject.path + "/"
+
+        let linkParent = RootPathValidator.canonicalize(linkURL.deletingLastPathComponent())
+        let target = RootPathValidator.canonicalize(canonicalTargetURL)
+
+        guard linkParent.path.hasPrefix(projectPrefix) || linkParent.path == canonicalProject.path else {
+            throw GuardError.pathOutsideAllowedBoundary(linkURL.path)
+        }
+        guard target.path != canonicalProject.path, target.path.hasPrefix(projectPrefix) else {
+            throw GuardError.pathOutsideAllowedBoundary(target.path)
+        }
+
+        let fromComponents = linkParent.pathComponents
+        let toComponents = target.pathComponents
+        var commonCount = 0
+        while commonCount < fromComponents.count &&
+              commonCount < toComponents.count &&
+              fromComponents[commonCount] == toComponents[commonCount] {
+            commonCount += 1
+        }
+
+        let upCount = fromComponents.count - commonCount
+        let ups = Array(repeating: "..", count: upCount)
+        let downs = Array(toComponents.dropFirst(commonCount))
+        let combined = ups + downs
+        guard !combined.isEmpty else {
+            throw GuardError.circularSymlinkSync("Source and destination resolve to the same directory.")
+        }
+        return combined.joined(separator: "/")
+    }
+
     /// Ensures no symlink inside `sourceDirectory` points outside `sourceDirectory` (Red-Team F5).
     public func verifyNoEscapingInternalSymlinks(
         in sourceDirectory: URL,
@@ -141,8 +272,9 @@ public struct PreflightGuard: Sendable {
                 guard lstat(item.path, &st) == 0 else { continue }
                 let mode = st.st_mode & S_IFMT
                 if mode == S_IFLNK {
-                    let resolved = RootPathValidator.canonicalize(item)
-                    if resolved.path != canonicalRoot.path && !resolved.path.hasPrefix(rootPrefix) {
+                    let strict = RootPathValidator.canonicalizeStrict(item)
+                    if !strict.fullyResolved ||
+                       (strict.url.path != canonicalRoot.path && !strict.url.path.hasPrefix(rootPrefix)) {
                         throw GuardError.escapingInternalSymlink(skillName: skillName.rawValue, relativePath: rel)
                     }
                 } else if mode == S_IFDIR {

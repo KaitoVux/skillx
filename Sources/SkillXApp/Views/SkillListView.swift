@@ -47,31 +47,33 @@ struct SkillListView: View {
             .padding(.top, 10)
             .padding(.bottom, 8)
 
-            // Compact filter chips with full hit area & high-contrast active state
-            HStack(spacing: 5) {
-                ForEach(ListFilterChip.allCases) { chip in
-                    let isSelected = store.listFilterChip == chip
-                    Button {
-                        store.listFilterChip = chip
-                    } label: {
-                        Text(chip.rawValue)
-                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 26)
-                            .background(
-                                isSelected ? DesignTokens.accentPrimary : DesignTokens.surfaceInput,
-                                in: RoundedRectangle(cornerRadius: 6)
-                            )
-                            .foregroundStyle(isSelected ? .white : .secondary)
-                            .contentShape(RoundedRectangle(cornerRadius: 6))
+            // Compact filter chips with full hit area & high-contrast active state (hidden in Available Library view)
+            if store.sidebarSelection != .availableInLibrary {
+                HStack(spacing: 5) {
+                    ForEach(ListFilterChip.allCases) { chip in
+                        let isSelected = store.listFilterChip == chip
+                        Button {
+                            store.listFilterChip = chip
+                        } label: {
+                            Text(chip.rawValue)
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 26)
+                                .background(
+                                    isSelected ? DesignTokens.accentPrimary : DesignTokens.surfaceInput,
+                                    in: RoundedRectangle(cornerRadius: 6)
+                                )
+                                .foregroundStyle(isSelected ? .white : .secondary)
+                                .contentShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+                    Spacer()
                 }
-                Spacer()
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
 
             Divider()
                 .overlay(DesignTokens.borderSubtle)
@@ -130,10 +132,15 @@ struct SkillListView: View {
 
             // List footer matching prototype `.list-footer`
             HStack {
-                if case .agent(let agentId) = store.sidebarSelection {
+                if store.sidebarSelection == .availableInLibrary {
+                    Text("\(items.count) library skill(s) available to mount")
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(.tertiary)
+                } else if case .agent(let agentId) = store.sidebarSelection {
                     let inherited = store.inheritedSkillCount(forAgentId: agentId)
                     if inherited > 0 {
-                        Text("\(items.count) skills (\(inherited) via ~/.agents)")
+                        Text("\(items.count) skills (\(inherited) via .agents)")
                             .font(.system(size: 11))
                             .monospacedDigit()
                             .foregroundStyle(.tertiary)
@@ -198,6 +205,15 @@ private struct SkillRowView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
+                if skill.shadowsGlobalSkill && !skill.isAvailableFromLibraryOnly {
+                    Text("Shadow")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(DesignTokens.statusDrifted.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                        .foregroundStyle(DesignTokens.statusDriftedText)
+                        .help("Overrides Global skill of the same name in this project")
+                }
                 if isInheritedViaShared {
                     Text("shared")
                         .font(.system(size: 9.5, weight: .medium))
@@ -205,9 +221,9 @@ private struct SkillRowView: View {
                         .padding(.vertical, 1.5)
                         .background(DesignTokens.surfaceHover, in: RoundedRectangle(cornerRadius: 4))
                         .foregroundStyle(.tertiary)
-                        .help("Inherited from ~/.agents/skills")
+                        .help("Inherited from .agents/skills")
                 }
-                OwnershipBadge(tier: skill.ownership)
+                OwnershipBadge(tier: skill.ownership, isProjectScope: skill.isProjectScope, isAvailableOnly: skill.isAvailableFromLibraryOnly)
             }
 
             // Line 2: Indented description + agent count & tokens
@@ -218,7 +234,9 @@ private struct SkillRowView: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 let mountedCount = skill.agentInstances.filter { $0.mountState.isMounted }.count
-                Text("\(mountedCount)a · ~\(skill.estimatedMetadataTokens)t")
+                Text(skill.isAvailableFromLibraryOnly
+                     ? "Unmounted · ~\(skill.estimatedMetadataTokens)t"
+                     : "\(mountedCount)a · ~\(skill.estimatedMetadataTokens)t")
                     .font(.system(size: 10.5))
                     .monospacedDigit()
                     .foregroundStyle(.tertiary)
@@ -258,6 +276,20 @@ private struct SkillRowView: View {
 
 struct OwnershipBadge: View {
     let tier: OwnershipTier
+    var isProjectScope: Bool = false
+    var isAvailableOnly: Bool = false
+
+    private var badgeText: String {
+        if isAvailableOnly { return "Library" }
+        if isProjectScope {
+            switch tier {
+            case .unmanagedLocal: return "Repo"
+            case .skillXLibrary: return "SX Link"
+            default: return tier.shortBadge
+            }
+        }
+        return tier.shortBadge
+    }
 
     var body: some View {
         let (bg, fg, border): (Color, Color, Color) = {
@@ -281,6 +313,13 @@ struct OwnershipBadge: View {
                     Color.clear
                 )
             case .unmanagedLocal:
+                if isProjectScope {
+                    return (
+                        DesignTokens.projectScope.opacity(0.15),
+                        DesignTokens.projectScopeText,
+                        DesignTokens.projectScope.opacity(0.30)
+                    )
+                }
                 return (
                     DesignTokens.surfaceHover,
                     DesignTokens.ownerUnmanaged,
@@ -294,7 +333,7 @@ struct OwnershipBadge: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 8))
             }
-            Text(tier.shortBadge)
+            Text(badgeText)
                 .font(.system(size: 10, weight: .semibold))
         }
         .padding(.horizontal, 6)

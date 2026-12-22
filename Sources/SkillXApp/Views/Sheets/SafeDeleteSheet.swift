@@ -82,6 +82,7 @@ struct DryRunConfirmationSheet: View {
 
 struct SecretWarningBanner: View {
     let sensitiveFiles: [String]
+    var customDetail: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -91,7 +92,7 @@ struct SecretWarningBanner: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Sensitive Credentials Detected")
                     .font(.system(size: 12, weight: .semibold))
-                Text("Contains \(sensitiveFiles.joined(separator: ", ")). SkillX excludes .env* & keys from ~/.skillx/library/.git via .gitignore and enforces 0700 directory permissions.")
+                Text(customDetail ?? "Contains \(sensitiveFiles.joined(separator: ", ")). SkillX excludes .env* & keys from ~/.skillx/library/.git via .gitignore and enforces 0700 directory permissions.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
@@ -143,10 +144,10 @@ struct DryRunStepsListView: View {
     private func badgeColor(for kind: DryRunStepKind) -> Color {
         switch kind {
         case .guardVerified: return DesignTokens.ownerAgentKit
-        case .copy, .symlink, .detachCopy: return Color.accentColor
-        case .backup, .secretWarning: return DesignTokens.statusDrifted
+        case .copy, .symlink, .relativeSymlink, .detachCopy: return Color.accentColor
+        case .backup, .secretWarning, .gitTrackedWarning: return DesignTokens.statusDrifted
         case .trash, .removeSymlink: return DesignTokens.statusError
-        case .gitCommit: return DesignTokens.statusSynced
+        case .gitCommit, .gitExcludeUpdate: return DesignTokens.statusSynced
         }
     }
 }

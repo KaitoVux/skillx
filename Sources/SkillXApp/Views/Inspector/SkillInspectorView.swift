@@ -14,10 +14,18 @@ struct SkillInspectorView: View {
             VStack(alignment: .leading, spacing: 14) {
                 headerRow
 
-                if skill.isProtected {
+                if !store.escapedAgentRootErrors.isEmpty && store.activeScope.isProject {
+                    escapedRootBanner
+                }
+
+                if skill.isAvailableFromLibraryOnly {
+                    availableLibraryBanner
+                } else if skill.isProtected {
                     ownershipGuardBanner
                 } else if skill.isDrifted {
                     driftWarningBanner
+                } else if skill.shadowsGlobalSkill && store.activeScope.isProject {
+                    shadowsGlobalBanner
                 }
 
                 // Compact left-aligned macOS segmented control matching prototype `.segmented`
@@ -56,14 +64,20 @@ struct SkillInspectorView: View {
     }
 
     private var visibleTabs: [InspectorTab] {
+        if skill.isAvailableFromLibraryOnly {
+            return [.overview, .files]
+        }
         if skill.ownership.skipsDriftTracking {
             return InspectorTab.allCases.filter { $0 != .diff }
+        }
+        if store.activeScope.isProject && !skill.ownership.isSkillXManaged {
+            return [.overview, .diff, .files]
         }
         return InspectorTab.allCases
     }
 
     private var effectiveInspectorTab: InspectorTab {
-        if skill.ownership.skipsDriftTracking && store.selectedInspectorTab == .diff {
+        if !visibleTabs.contains(store.selectedInspectorTab) {
             return .overview
         }
         return store.selectedInspectorTab
@@ -79,7 +93,7 @@ struct SkillInspectorView: View {
                         .font(.system(size: 20, weight: .semibold))
                         .tracking(-0.3)
 
-                    OwnershipBadge(tier: skill.ownership)
+                    OwnershipBadge(tier: skill.ownership, isProjectScope: skill.isProjectScope, isAvailableOnly: skill.isAvailableFromLibraryOnly)
 
                     if let version = skill.version {
                         Text("v\(version)")
@@ -89,6 +103,24 @@ struct SkillInspectorView: View {
                             .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 5))
                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(DesignTokens.borderSubtle, lineWidth: 1))
                             .foregroundStyle(.secondary)
+                    }
+
+                    if skill.isProjectScope && !skill.isAvailableFromLibraryOnly,
+                       let gitLabel = skill.gitTrackingSummary.badgeLabel {
+                        let gitColor: Color = {
+                            switch skill.gitTrackingSummary {
+                            case .tracked: return DesignTokens.gitTracked
+                            case .ignoredOrExcluded: return DesignTokens.statusSyncedText
+                            case .untracked: return DesignTokens.statusDriftedText
+                            default: return .secondary
+                            }
+                        }()
+                        Text(gitLabel)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(gitColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(gitColor)
                     }
                 }
 
@@ -133,7 +165,78 @@ struct SkillInspectorView: View {
                     .help("Open SKILL.md in Editor (⌘E)")
                 }
 
-                if !skill.isProtected {
+                if store.activeScope.isProject {
+                    if skill.isAvailableFromLibraryOnly {
+                        Button {
+                            store.requestMountToProject(skillName: skill.name)
+                        } label: {
+                            Label("Mount to Project…", systemImage: "plus.square.on.square")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 29)
+                                .background(DesignTokens.accentPrimary, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.isLockfileGuardTripped)
+                    } else if !skill.isProtected {
+                        Button {
+                            store.requestIntraProjectSync(skill: skill)
+                        } label: {
+                            Label("Sync Agents…", systemImage: "arrow.left.arrow.right")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(DesignTokens.projectScopeText)
+                                .padding(.horizontal, 10)
+                                .frame(height: 29)
+                                .background(DesignTokens.projectScope.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(DesignTokens.projectScope.opacity(0.32), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.isLockfileGuardTripped)
+
+                        if skill.ownership.isUnmanagedLocal {
+                            Button {
+                                store.requestPromoteToLibrary(skill: skill)
+                            } label: {
+                                Label("Promote to Library…", systemImage: "arrow.up.to.line")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 11)
+                                    .frame(height: 29)
+                                    .background(DesignTokens.accentPrimary, in: RoundedRectangle(cornerRadius: 6))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(store.isLockfileGuardTripped)
+                        } else if skill.ownership.isSkillXManaged {
+                            Button {
+                                store.requestMountToProject(skillName: skill.name)
+                            } label: {
+                                Label("Mount…", systemImage: "link.badge.plus")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 29)
+                                    .background(DesignTokens.surfaceElevated, in: RoundedRectangle(cornerRadius: 6))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(DesignTokens.borderStrong, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(store.isLockfileGuardTripped)
+                        }
+
+                        Button {
+                            store.requestProjectSafeDelete(skill: skill)
+                        } label: {
+                            Label("Delete from Project…", systemImage: "trash")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(DesignTokens.statusErrorText)
+                                .padding(.horizontal, 10)
+                                .frame(height: 29)
+                                .background(DesignTokens.statusError.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(DesignTokens.statusError.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.isLockfileGuardTripped)
+                    }
+                } else if !skill.isProtected {
                     if skill.ownership.isUnmanagedLocal {
                         Button {
                             store.requestMoveToLibrary(skill: skill)
@@ -217,9 +320,10 @@ struct SkillInspectorView: View {
                     "Installed via copy projection. Read-only in SkillX to prevent conflicts with `ak upgrade`."
                 )
             case .externalSkillsCLI(let source):
+                let lockName = store.activeScope.isProject ? "<project>/skills-lock.json" : "~/.agents/.skill-lock.json"
                 return (
                     "Managed by Skills CLI (\(source))",
-                    "Tracked in ~/.agents/.skill-lock.json. Read-only in SkillX to preserve external CLI ownership."
+                    "Tracked in \(lockName). Read-only in SkillX to preserve external CLI ownership."
                 )
             case .externalPlugin:
                 return (
@@ -273,7 +377,9 @@ struct SkillInspectorView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Content diverged across \(skill.agentInstances.count) directories")
                     .font(.system(size: 12, weight: .semibold))
-                Text("\(skill.differingSiblingFiles.count) file(s) differ. Compare side-by-side and consolidate into ~/.skillx/library/.")
+                Text(store.activeScope.isProject
+                     ? "\(skill.differingSiblingFiles.count) file(s) differ inside \(store.activeScope.displayName). Compare side-by-side and sync across project agents."
+                     : "\(skill.differingSiblingFiles.count) file(s) differ. Compare side-by-side and consolidate into ~/.skillx/library/.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
@@ -284,12 +390,21 @@ struct SkillInspectorView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
 
-            Button("Move to Library…") {
-                store.requestMoveToLibrary(skill: skill)
+            if store.activeScope.isProject {
+                Button("Sync Agents…") {
+                    store.requestIntraProjectSync(skill: skill)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(store.isLockfileGuardTripped)
+            } else {
+                Button("Move to Library…") {
+                    store.requestMoveToLibrary(skill: skill)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(store.isLockfileGuardTripped)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(store.isLockfileGuardTripped)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -298,6 +413,70 @@ struct SkillInspectorView: View {
             RoundedRectangle(cornerRadius: 9)
                 .stroke(DesignTokens.statusDrifted.opacity(0.32), lineWidth: 1)
         )
+    }
+
+    private var availableLibraryBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "plus.square.on.square")
+                .foregroundStyle(DesignTokens.statusSynced)
+                .font(.system(size: 14))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Available in Global Library (~/.skillx/library/\(skill.name.rawValue))")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("Not yet mounted in \(store.activeScope.displayName). Mount as Personal Symlink (+ .git/info/exclude) or Install Copy for team commit.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Mount to Project…") {
+                store.requestMountToProject(skillName: skill.name)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(store.isLockfileGuardTripped)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(DesignTokens.statusSynced.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(DesignTokens.statusSynced.opacity(0.30), lineWidth: 1))
+    }
+
+    private var shadowsGlobalBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "square.2.layers.3d.top.filled")
+                .foregroundStyle(DesignTokens.projectScopeText)
+                .font(.system(size: 13.5))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Shadows Global Skill '\(skill.name.rawValue)'")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("When agents run inside \(store.activeScope.displayName), this project version overrides the global skill and is deduplicated in Context Budget.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(DesignTokens.projectScope.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(DesignTokens.projectScope.opacity(0.28), lineWidth: 1))
+    }
+
+    private var escapedRootBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.shield.fill")
+                .foregroundStyle(DesignTokens.statusError)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Blocked Symlinked Project Agent Directory")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(store.escapedAgentRootErrors.first ?? "One or more agent skill directories resolve outside this project root.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(DesignTokens.statusError.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
     }
 
     private var lockfileErrorBanner: some View {

@@ -8,6 +8,7 @@ enum SidebarSection: Hashable, Sendable {
     case allSkills
     case skillXLibrary
     case unmanagedLocal
+    case availableInLibrary
     case drifted
     case healthIssues
     case externalAgentKit
@@ -41,6 +42,37 @@ struct MoveSheetContext: Identifiable, Sendable {
     let initialSelectedAgentIds: Set<String>
 }
 
+struct MountToProjectContext: Identifiable, Sendable {
+    let id = UUID()
+    let skillName: SkillName
+    let workspace: ProjectWorkspace
+    let initialMode: ProjectMountMode
+    let initialAutoGitExclude: Bool
+    let initialSelectedAgentIds: Set<String>
+}
+
+struct PromoteToLibraryContext: Identifiable, Sendable {
+    let id = UUID()
+    let skillName: SkillName
+    let sourceURL: URL
+    let workspace: ProjectWorkspace
+}
+
+struct IntraProjectSyncContext: Identifiable, Sendable {
+    let id = UUID()
+    let skill: SkillRecord
+    let workspace: ProjectWorkspace
+    let initialSourceAgentId: String
+    let initialDestinationAgentIds: Set<String>
+    let initialSyncMode: ProjectSyncMode
+}
+
+struct ProjectDeleteSheetContext: Identifiable, Sendable {
+    let id = UUID()
+    let plan: DryRunPlan
+    let workspace: ProjectWorkspace
+}
+
 struct ToastMessage: Identifiable, Equatable, Sendable {
     let id = UUID()
     let title: String
@@ -71,17 +103,27 @@ final class AppStore {
 
     // Discovered state
     var skills: [SkillRecord] = []
+    var availableLibrarySkills: [SkillRecord] = []
     var lockfileErrors: [LockfileError] = []
+    var globalLockfileErrors: [LockfileError] = []
+    var globalSkillXCount: Int = 0
+    var globalAgentKitCount: Int = 0
+    var escapedAgentRootErrors: [String] = []
     var agentTokenBreakdowns: [AgentTokenBreakdown] = []
+    var effectiveProjectTokenBreakdowns: [EffectiveAgentTokenBreakdown] = []
+    var isCurrentProjectGitRepo: Bool = false
+    var currentProjectGitBranch: String?
     var lastScannedAt: Date?
     var lastScanDurationMs: Double = 0
     var isScanning: Bool = false
     var isWatcherLive: Bool = false
     var isGitAvailable: Bool = true
 
-    // Settings & Profiles
+    // Settings, Profiles & Projects (Scope Switcher)
     var settings: SkillXSettings = SkillXSettings()
     var profilesFile: SkillXProfilesFile = SkillXProfilesFile.defaultSeed()
+    var projectsFile: SkillXProjectsFile = SkillXProjectsFile.empty()
+    var activeScope: SkillScope = .global
 
     // Navigation & selection
     var sidebarSelection: SidebarSection = .allSkills {
@@ -119,24 +161,41 @@ final class AppStore {
 
     var currentSectionTitle: String {
         switch sidebarSelection {
-        case .allSkills: return "All Skills"
-        case .skillXLibrary: return "SkillX Library"
-        case .unmanagedLocal: return "Unmanaged Local"
+        case .allSkills: return activeScope.isProject ? "All in Project" : "All Skills"
+        case .skillXLibrary: return activeScope.isProject ? "Mounted from Library" : "SkillX Library"
+        case .unmanagedLocal: return activeScope.isProject ? "Repo Local" : "Unmanaged Local"
+        case .availableInLibrary: return "Available in Library"
         case .drifted: return "Drifted"
         case .healthIssues: return "Health Issues"
         case .externalAgentKit: return "AgentKit (ak)"
-        case .externalOther: return "Skills CLI & Plugins"
+        case .externalOther: return activeScope.isProject ? "Skills CLI (lock)" : "Skills CLI & Plugins"
         case .agent(let agentId):
-            return settings.targets.first(where: { $0.id == agentId })?.displayName ?? agentId
+            return activeDisplayTargets.first(where: { $0.id == agentId })?.displayName ?? agentId
         case .contextBudget: return "Context Budget"
+        }
+    }
+
+    /// Targets for the active scope (global roots in Global scope; project-relative roots in Project scope).
+    var activeDisplayTargets: [AgentTarget] {
+        switch activeScope {
+        case .global:
+            return settings.targets
+        case .project(let ws):
+            let root = ws.resolvedRootURL(homeDirectory: paths.homeDirectory)
+            return ws.agentTargets.map { $0.asAgentTarget(projectRoot: root) }
         }
     }
 
     // Modal sheets & mutations
     var moveSheetContext: MoveSheetContext?
     var deleteSheetPlan: DryRunPlan?
+    var projectDeleteSheetContext: ProjectDeleteSheetContext?
     var detachSheetPlan: DryRunPlan?
     var conflictSheetPlan: DryRunPlan?
+    var mountToProjectContext: MountToProjectContext?
+    var promoteSheetContext: PromoteToLibraryContext?
+    var intraProjectSyncContext: IntraProjectSyncContext?
+    var editingProject: ProjectWorkspace?
     var isProfileEditorPresented: Bool = false
     var editingProfile: SkillProfile?
     private var activeMutationCount: Int = 0
@@ -147,12 +206,14 @@ final class AppStore {
     var selectedSkillHistory: [SkillSnapshot] = []
     var isLoadingHistory: Bool = false
 
-    // Monotonic scan cancellation state (Red-Team F10)
+    // Monotonic scan cancellation state (Red-Team F10 / F4)
     private var scanGeneration: UInt64 = 0
     private var activeScanTask: Task<Void, Never>?
     private var watcherTask: Task<Void, Never>?
     private var toastDismissTask: Task<Void, Never>?
     private var hasStarted: Bool = false
+    @ObservationIgnored private var cachedGlobalSkills: [SkillRecord] = []
+    @ObservationIgnored private let scanQueue = DispatchQueue(label: "dev.skillx.scanner", qos: .userInitiated)
 
     init(paths: SkillXPaths = SkillXPaths()) {
         self.paths = paths
@@ -167,13 +228,22 @@ final class AppStore {
         !lockfileErrors.isEmpty
     }
 
-    /// True whenever a Dry-Run sheet or mutation is active (disables MenuBarExtra profile switching — Red-Team F10).
+    var isGlobalLockfileGuardTripped: Bool {
+        !globalLockfileErrors.isEmpty
+    }
+
+    /// True whenever a Dry-Run sheet or mutation is active (disables MenuBarExtra profile switching — Red-Team F10 / F4).
     var isMutationModalOpen: Bool {
         isExecutingMutation ||
         moveSheetContext != nil ||
         deleteSheetPlan != nil ||
+        projectDeleteSheetContext != nil ||
         detachSheetPlan != nil ||
-        conflictSheetPlan != nil
+        conflictSheetPlan != nil ||
+        mountToProjectContext != nil ||
+        promoteSheetContext != nil ||
+        intraProjectSyncContext != nil ||
+        editingProject != nil
     }
 
     var activeProfile: SkillProfile? {
@@ -205,12 +275,13 @@ final class AppStore {
     }
 
     private func recomputeDerivedCaches() {
-        let enabledIds = Set(settings.targets.filter(\.isEnabled).map(\.id))
+        let targetsForScope = activeDisplayTargets
+        let enabledIds = Set(targetsForScope.filter(\.isEnabled).map(\.id))
         enabledTargetIDs = enabledIds
 
         var effectiveMap: [String: Set<String>] = [:]
         var inheritedOnlyMap: [String: Set<String>] = [:]
-        for target in settings.targets {
+        for target in targetsForScope {
             var ids: Set<String> = [target.id]
             var validInherited: Set<String> = []
             for inherited in target.inheritedRootIds where enabledIds.contains(inherited) {
@@ -224,8 +295,8 @@ final class AppStore {
         }
         effectiveRootIDsByAgent = effectiveMap
 
-        var byID: [String: SkillRecord] = Dictionary(minimumCapacity: skills.count)
-        var searchMap: [String: String] = Dictionary(minimumCapacity: skills.count)
+        var byID: [String: SkillRecord] = Dictionary(minimumCapacity: skills.count + availableLibrarySkills.count)
+        var searchMap: [String: String] = Dictionary(minimumCapacity: skills.count + availableLibrarySkills.count)
         var sx = 0, unm = 0, drift = 0, health = 0, ak = 0, otherExt = 0
         var issues: [SkillRecord] = []
         var countsByAgent: [String: Int] = [:]
@@ -249,7 +320,7 @@ final class AppStore {
             }
 
             let mountedIds = Set(skill.agentInstances.compactMap { $0.mountState.isMounted ? $0.agentId : nil })
-            for target in settings.targets where target.isEnabled {
+            for target in targetsForScope where target.isEnabled {
                 let effIds = effectiveMap[target.id] ?? [target.id]
                 if !mountedIds.isDisjoint(with: effIds) {
                     countsByAgent[target.id, default: 0] += 1
@@ -260,6 +331,12 @@ final class AppStore {
                     inheritedSkillIDsByAgent[target.id, default: []].insert(skill.id)
                 }
             }
+        }
+
+        // Index availableLibrarySkills in skillsByID so selecting them populates Inspector (Red-Team F4)
+        for libSkill in availableLibrarySkills {
+            byID[libSkill.id] = libSkill
+            searchMap[libSkill.id] = "\(libSkill.name.rawValue)\n\(libSkill.displayName)\n\(libSkill.description)\nSkillX Library".lowercased()
         }
 
         skillsByID = byID
@@ -277,39 +354,43 @@ final class AppStore {
     }
 
     private func recomputeFilteredSkills() {
-        var result = skills
+        var result: [SkillRecord]
 
         switch sidebarSelection {
+        case .availableInLibrary:
+            result = availableLibrarySkills
         case .allSkills, .contextBudget:
-            break
+            result = skills
         case .skillXLibrary:
-            result = result.filter { $0.ownership.isSkillXManaged }
+            result = skills.filter { $0.ownership.isSkillXManaged }
         case .unmanagedLocal:
-            result = result.filter { $0.ownership.isUnmanagedLocal }
+            result = skills.filter { $0.ownership.isUnmanagedLocal }
         case .drifted:
-            result = result.filter { $0.isDrifted }
+            result = skills.filter { $0.isDrifted }
         case .healthIssues:
-            result = result.filter { $0.hasHealthIssues }
+            result = skills.filter { $0.hasHealthIssues }
         case .externalAgentKit:
-            result = result.filter { $0.ownership.isAgentKit }
+            result = skills.filter { $0.ownership.isAgentKit }
         case .externalOther:
-            result = result.filter { $0.isProtected && !$0.ownership.isAgentKit }
+            result = skills.filter { $0.isProtected && !$0.ownership.isAgentKit }
         case .agent(let agentId):
             let effectiveIds = effectiveRootIds(forAgentId: agentId)
-            result = result.filter { skill in
+            result = skills.filter { skill in
                 skill.agentInstances.contains { effectiveIds.contains($0.agentId) && $0.mountState.isMounted }
             }
         }
 
-        switch listFilterChip {
-        case .all:
-            break
-        case .drifted:
-            result = result.filter(\.isDrifted)
-        case .skillX:
-            result = result.filter { $0.ownership.isSkillXManaged }
-        case .locked:
-            result = result.filter(\.isProtected)
+        if sidebarSelection != .availableInLibrary {
+            switch listFilterChip {
+            case .all:
+                break
+            case .drifted:
+                result = result.filter(\.isDrifted)
+            case .skillX:
+                result = result.filter { $0.ownership.isSkillXManaged }
+            case .locked:
+                result = result.filter(\.isProtected)
+            }
         }
 
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -330,7 +411,7 @@ final class AppStore {
             return cached
         }
         var ids: Set<String> = [agentId]
-        if let target = settings.targets.first(where: { $0.id == agentId }) {
+        if let target = activeDisplayTargets.first(where: { $0.id == agentId }) {
             for inherited in target.inheritedRootIds where enabledTargetIDs.contains(inherited) {
                 ids.insert(inherited)
             }
@@ -367,14 +448,28 @@ final class AppStore {
         guard !hasStarted else { return }
         hasStarted = true
 
-        // Load settings & profiles from ~/.skillx/ (only creates ~/.skillx/ if missing)
+        // Load settings, profiles, and registered projects from ~/.skillx/
         if let loadedSettings = try? store.loadSettings() {
             settings = loadedSettings
         }
-        recomputeDerivedCaches()
         if let loadedProfiles = try? store.loadProfiles() {
             profilesFile = loadedProfiles
         }
+        if let loadedProjects = try? store.loadProjects() {
+            projectsFile = loadedProjects
+            if let lastKey = loadedProjects.lastActiveScopeKey,
+               lastKey != "global",
+               let ws = loadedProjects.projects.first(where: { $0.scopeKey == lastKey }) {
+                let rootURL = ws.resolvedRootURL(homeDirectory: paths.homeDirectory)
+                var isDir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: rootURL.path, isDirectory: &isDir), isDir.boolValue {
+                    activeScope = .project(ws)
+                } else {
+                    activeScope = .global
+                }
+            }
+        }
+        recomputeDerivedCaches()
 
         Task {
             self.isGitAvailable = await coordinator.gitService.isGitAvailable()
@@ -384,7 +479,7 @@ final class AppStore {
         startWatcher()
     }
 
-    func rescan() {
+    func rescan(forceRefreshGlobalSnapshot: Bool = false) {
         scanGeneration &+= 1
         let generation = scanGeneration
         activeScanTask?.cancel()
@@ -396,64 +491,287 @@ final class AppStore {
             }
         }
 
-        let targetsSnapshot = settings.targets
+        let scopeSnapshot = activeScope
+        let globalTargetsSnapshot = settings.targets
+        let cachedGlobal = forceRefreshGlobalSnapshot ? [] : cachedGlobalSkills
         let scannerRef = scanner
         let estimatorRef = tokenEstimator
+        let queue = scanQueue
 
-        activeScanTask = Task.detached(priority: .userInitiated) {
-            let scanResult = scannerRef.scan(targets: targetsSnapshot)
-            let budgets = estimatorRef.estimatePerAgent(skills: scanResult.skills, targets: targetsSnapshot)
-
-            await MainActor.run { [weak self] in
-                guard let self, self.scanGeneration == generation else { return }
+        activeScanTask = Task { [weak self] in
+            switch scopeSnapshot {
+            case .global:
+                let (scanResult, budgets): (ScanResult, [AgentTokenBreakdown]) = await withCheckedContinuation { cont in
+                    queue.async {
+                        let scan = scannerRef.scan(targets: globalTargetsSnapshot)
+                        let est = estimatorRef.estimatePerAgent(skills: scan.skills, targets: globalTargetsSnapshot)
+                        cont.resume(returning: (scan, est))
+                    }
+                }
+                guard let self, self.scanGeneration == generation, !Task.isCancelled else { return }
+                self.cachedGlobalSkills = scanResult.skills
+                self.globalLockfileErrors = scanResult.lockfileErrors
+                self.globalSkillXCount = scanResult.skills.filter { $0.ownership.isSkillXManaged }.count
+                self.globalAgentKitCount = scanResult.skills.filter { $0.ownership.isAgentKit }.count
                 self.skills = scanResult.skills
+                self.availableLibrarySkills = []
                 self.lockfileErrors = scanResult.lockfileErrors
+                self.escapedAgentRootErrors = []
                 self.agentTokenBreakdowns = budgets
+                self.effectiveProjectTokenBreakdowns = []
+                self.isCurrentProjectGitRepo = false
+                self.currentProjectGitBranch = nil
                 self.lastScannedAt = scanResult.scannedAt
                 self.lastScanDurationMs = scanResult.durationMs
                 self.recomputeDerivedCaches()
                 self.recomputeFilteredSkills()
                 self.isScanning = false
+                self.ensureValidSelectionAfterScan()
 
-                // Keep selection valid or pick first filtered skill
-                if let currentID = self.selectedSkillID,
-                   self.skillsByID[currentID] == nil {
-                    self.selectedSkillID = self.filteredSkills.first?.id
-                } else if self.selectedSkillID == nil {
-                    self.selectedSkillID = self.filteredSkills.first?.id
+            case .project(let workspace):
+                let output: (globalSkills: [SkillRecord], globalLockErrors: [LockfileError]?, projectScan: ProjectScanResult, effectiveBudgets: [EffectiveAgentTokenBreakdown]) = await withCheckedContinuation { cont in
+                    queue.async {
+                        let globalSkills: [SkillRecord]
+                        let globalLockErrors: [LockfileError]?
+                        if cachedGlobal.isEmpty {
+                            let gScan = scannerRef.scan(targets: globalTargetsSnapshot)
+                            globalSkills = gScan.skills
+                            globalLockErrors = gScan.lockfileErrors
+                        } else {
+                            globalSkills = cachedGlobal
+                            globalLockErrors = nil
+                        }
+                        let globalNames = Set(globalSkills.filter { !$0.agentInstances.isEmpty }.map { $0.name.rawValue })
+                        let projScan = scannerRef.scanProject(workspace: workspace, globalSkillNames: globalNames)
+                        let eff = estimatorRef.estimateEffectiveProjectTotal(
+                            globalSkills: globalSkills,
+                            projectSkills: projScan.projectSkills,
+                            globalTargets: globalTargetsSnapshot,
+                            projectTargets: workspace.agentTargets
+                        )
+                        cont.resume(returning: (globalSkills, globalLockErrors, projScan, eff))
+                    }
                 }
+                guard let self, self.scanGeneration == generation, !Task.isCancelled else { return }
+                self.cachedGlobalSkills = output.globalSkills
+                if let gErrors = output.globalLockErrors {
+                    self.globalLockfileErrors = gErrors
+                }
+                self.globalSkillXCount = output.globalSkills.filter { $0.ownership.isSkillXManaged }.count
+                self.globalAgentKitCount = output.globalSkills.filter { $0.ownership.isAgentKit }.count
+                self.skills = output.projectScan.projectSkills
+                self.availableLibrarySkills = output.projectScan.availableLibrarySkills
+                self.lockfileErrors = output.projectScan.lockfileErrors
+                self.escapedAgentRootErrors = output.projectScan.escapedAgentRootErrors
+                self.effectiveProjectTokenBreakdowns = output.effectiveBudgets
+                self.isCurrentProjectGitRepo = output.projectScan.isGitRepository
+                self.currentProjectGitBranch = output.projectScan.gitBranch
+                self.lastScannedAt = output.projectScan.scannedAt
+                self.lastScanDurationMs = output.projectScan.durationMs
+                self.recomputeDerivedCaches()
+                self.recomputeFilteredSkills()
+                self.isScanning = false
+                self.ensureValidSelectionAfterScan()
             }
         }
     }
 
-    private func watchedURLs() -> [URL] {
-        var urls: [URL] = [
-            paths.libraryDirectory,
-            paths.agentKitStateDirectory,
-            paths.agentsDirectory
-        ]
-        for target in settings.targets where target.isEnabled {
-            if let validated = try? paths.rootValidator.validate(rawPath: target.skillsPath) {
-                urls.append(validated)
-            }
+    private func ensureValidSelectionAfterScan() {
+        if let currentID = selectedSkillID, skillsByID[currentID] == nil {
+            selectedSkillID = filteredSkills.first?.id
+        } else if selectedSkillID == nil {
+            selectedSkillID = filteredSkills.first?.id
         }
-        return urls
+    }
+
+    private func watchedConfiguration() -> (urls: [URL], agentsDirectory: URL?, projectFilter: FSEventsWatcher.ProjectWatchFilter?) {
+        switch activeScope {
+        case .global:
+            var urls: [URL] = [
+                paths.libraryDirectory,
+                paths.agentKitStateDirectory,
+                paths.agentsDirectory
+            ]
+            for target in settings.targets where target.isEnabled {
+                if let validated = try? paths.rootValidator.validate(rawPath: target.skillsPath) {
+                    urls.append(validated)
+                }
+            }
+            return (urls, paths.agentsDirectory, nil)
+
+        case .project(let workspace):
+            let projectRoot = RootPathValidator.canonicalize(workspace.resolvedRootURL(homeDirectory: paths.homeDirectory))
+            var allowedPrefixes: [String] = []
+            for target in workspace.agentTargets where target.isEnabled {
+                if let validatedRel = try? RootPathValidator.validateProjectRelativeSkillsPath(target.relativeSkillsPath) {
+                    allowedPrefixes.append(validatedRel)
+                }
+            }
+            // Watch projectRoot directly — gated by strict ProjectWatchFilter so newly created
+            // `.claude/skills` or `skills-lock.json` are caught immediately while source churn is dropped (Review #10).
+            let urls: [URL] = [
+                paths.libraryDirectory,
+                paths.agentKitStateDirectory,
+                projectRoot
+            ]
+            let filter = FSEventsWatcher.ProjectWatchFilter(
+                canonicalProjectRoot: projectRoot.path,
+                allowedRelativePrefixes: allowedPrefixes
+            )
+            return (urls, nil, filter)
+        }
     }
 
     private func startWatcher() {
         watcherTask?.cancel()
+        let config = watchedConfiguration()
         let stream = watcher.start(
-            watching: watchedURLs(),
-            agentsDirectory: paths.agentsDirectory
+            watching: config.urls,
+            agentsDirectory: config.agentsDirectory,
+            projectFilter: config.projectFilter
         )
         isWatcherLive = true
 
         watcherTask = Task { [weak self] in
-            for await _ in stream {
+            for await batch in stream {
                 guard let self, !Task.isCancelled else { break }
-                self.rescan()
+                // Refresh global snapshot if external changes occurred outside active project root (Review #8)
+                let shouldRefreshGlobal: Bool = {
+                    guard let ws = self.activeScope.projectWorkspace else { return false }
+                    let rootPrefix = RootPathValidator.canonicalize(ws.resolvedRootURL(homeDirectory: self.paths.homeDirectory)).path + "/"
+                    return batch.paths.contains { !$0.hasPrefix(rootPrefix) }
+                }()
+                self.rescan(forceRefreshGlobalSnapshot: shouldRefreshGlobal)
             }
         }
+    }
+
+    private func rebindWatcherForCurrentScope() {
+        let config = watchedConfiguration()
+        watcher.rebindScope(
+            paths: config.urls,
+            agentsDirectory: config.agentsDirectory,
+            projectFilter: config.projectFilter
+        )
+    }
+
+    // MARK: - Scope Switching & Project Workspace Management
+
+    func switchScope(_ newScope: SkillScope) {
+        guard !isMutationModalOpen else { return }
+        guard newScope.scopeKey != activeScope.scopeKey else { return }
+        if case .project(let ws) = newScope {
+            let rootURL = ws.resolvedRootURL(homeDirectory: paths.homeDirectory)
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: rootURL.path, isDirectory: &isDir), isDir.boolValue else {
+                showToast(
+                    title: "Project folder not found",
+                    subtitle: "\(DesignTokens.shortenHomePath(ws.rootPath)) no longer exists on disk.",
+                    isError: true
+                )
+                return
+            }
+        }
+
+        activeScope = newScope
+        // Clear previous scope's transient state immediately so stale data never flashes (Review #8)
+        skills = []
+        availableLibrarySkills = []
+        lockfileErrors = []
+        escapedAgentRootErrors = []
+        effectiveProjectTokenBreakdowns = []
+        agentTokenBreakdowns = []
+        selectedSkillHistory = []
+        isCurrentProjectGitRepo = false
+        currentProjectGitBranch = nil
+
+        if sidebarSelection != .contextBudget {
+            sidebarSelection = .allSkills
+        }
+        listFilterChip = .all
+        searchText = ""
+        selectedSkillID = nil
+        selectedInspectorTab = .overview
+
+        projectsFile.lastActiveScopeKey = newScope.scopeKey
+        if case .project(let ws) = newScope,
+           let idx = projectsFile.projects.firstIndex(where: { $0.id == ws.id }) {
+            projectsFile.projects[idx].lastOpenedAt = Date()
+        }
+        try? store.saveProjects(projectsFile)
+
+        recomputeDerivedCaches()
+        recomputeFilteredSkills()
+        rebindWatcherForCurrentScope()
+        rescan()
+    }
+
+    func presentAddProjectPanel() {
+        let panel = NSOpenPanel()
+        panel.title = "Register Project Folder"
+        panel.message = "Choose a local project repository to manage project-scope Agent Skills."
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = false
+        if panel.runModal() == .OK, let url = panel.url {
+            addProject(url: url)
+        }
+    }
+
+    func addProject(url: URL) {
+        let existingPaths = projectsFile.projects.map(\.rootPath)
+        do {
+            let validated = try paths.rootValidator.validateProjectRoot(
+                rawPath: url.path,
+                againstExisting: existingPaths
+            )
+            let name = validated.lastPathComponent.isEmpty ? "Project" : validated.lastPathComponent
+            let ws = ProjectWorkspace(
+                name: name,
+                rootPath: validated.path,
+                addedAt: Date(),
+                lastOpenedAt: Date()
+            )
+            projectsFile.projects.append(ws)
+            projectsFile.projects.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            projectsFile.lastActiveScopeKey = ws.scopeKey
+            try store.saveProjects(projectsFile)
+            switchScope(.project(ws))
+            showToast(title: "Added project '\(ws.name)'", subtitle: DesignTokens.shortenHomePath(ws.rootPath))
+        } catch {
+            showToast(title: "Cannot add project", subtitle: error.localizedDescription, isError: true)
+        }
+    }
+
+    func updateProject(_ updated: ProjectWorkspace) {
+        guard let idx = projectsFile.projects.firstIndex(where: { $0.id == updated.id }) else { return }
+        projectsFile.projects[idx] = updated
+        do {
+            try store.saveProjects(projectsFile)
+            if activeScope.projectWorkspace?.id == updated.id {
+                activeScope = .project(updated)
+                recomputeDerivedCaches()
+                recomputeFilteredSkills()
+                rebindWatcherForCurrentScope()
+                rescan()
+            }
+            showToast(title: "Saved settings for '\(updated.name)'")
+        } catch {
+            showToast(title: "Failed to save project settings", subtitle: error.localizedDescription, isError: true)
+        }
+    }
+
+    func removeProject(_ workspace: ProjectWorkspace) {
+        projectsFile.projects.removeAll { $0.id == workspace.id }
+        if activeScope.projectWorkspace?.id == workspace.id {
+            projectsFile.lastActiveScopeKey = "global"
+            try? store.saveProjects(projectsFile)
+            switchScope(.global)
+        } else {
+            try? store.saveProjects(projectsFile)
+        }
+        showToast(title: "Removed '\(workspace.name)' from SkillX", subtitle: "Repository files on disk were not modified")
     }
 
     func updateSettings(_ newSettings: SkillXSettings) {
@@ -462,9 +780,9 @@ final class AppStore {
             settings = newSettings
             recomputeDerivedCaches()
             recomputeFilteredSkills()
-            watcher.updateWatchedPaths(watchedURLs(), agentsDirectory: paths.agentsDirectory)
-            rescan()
-            showToast(title: "Settings saved", subtitle: "Updated watched agent directories")
+            rebindWatcherForCurrentScope()
+            rescan(forceRefreshGlobalSnapshot: true)
+            showToast(title: "Settings saved", subtitle: "Updated configuration and watched directories")
         } catch {
             showToast(title: "Failed to save settings", subtitle: error.localizedDescription, isError: true)
         }
@@ -563,6 +881,10 @@ final class AppStore {
     }
 
     func requestSafeDelete(skill: SkillRecord) {
+        guard !activeScope.isProject else {
+            requestProjectSafeDelete(skill: skill)
+            return
+        }
         guard !skill.isProtected else {
             showToast(title: "Skill is read-only", subtitle: skill.ownership.displayLabel, isError: true)
             return
@@ -574,12 +896,14 @@ final class AppStore {
         let pathsCopy = paths
         let targetsCopy = settings.targets
         let skillName = skill.name
+        let expectedScopeKey = activeScope.scopeKey
         Task.detached(priority: .userInitiated) {
             do {
                 let op = SafeDeleteOperation(paths: pathsCopy)
                 let plan = try op.plan(skillName: skillName, allTargets: targetsCopy)
                 await MainActor.run { [weak self] in
-                    self?.deleteSheetPlan = plan
+                    guard let self, self.activeScope.scopeKey == expectedScopeKey else { return }
+                    self.deleteSheetPlan = plan
                 }
             } catch {
                 await MainActor.run { [weak self] in
@@ -618,19 +942,21 @@ final class AppStore {
     }
 
     func requestDetach(skill: SkillRecord) {
-        guard skill.ownership.isSkillXManaged, !skill.isProtected else { return }
+        guard !activeScope.isProject, skill.ownership.isSkillXManaged, !skill.isProtected else { return }
         let pathsCopy = paths
         let targetsCopy = settings.targets
         let skillName = skill.name
+        let expectedScopeKey = activeScope.scopeKey
         Task.detached(priority: .userInitiated) {
             do {
                 let mounter = SymlinkMounter(paths: pathsCopy)
                 let plan = try mounter.planDetach(skillName: skillName, allTargets: targetsCopy)
                 await MainActor.run { [weak self] in
+                    guard let self, self.activeScope.scopeKey == expectedScopeKey else { return }
                     if plan.preconditions.isEmpty {
-                        self?.showToast(title: "No mounted symlinks to detach", subtitle: "Skill only exists in ~/.skillx/library/.")
+                        self.showToast(title: "No mounted symlinks to detach", subtitle: "Skill only exists in ~/.skillx/library/.")
                     } else {
-                        self?.detachSheetPlan = plan
+                        self.detachSheetPlan = plan
                     }
                 }
             } catch {
@@ -770,16 +1096,261 @@ final class AppStore {
         }
     }
 
+    // MARK: - Project-Scope Guarded Mutations
+
+    func requestMountToProject(skillName: SkillName, preselectedAgentIds: Set<String>? = nil) {
+        guard case .project(let ws) = activeScope else { return }
+        guard !isLockfileGuardTripped else {
+            showToast(title: "Mutations blocked", subtitle: "Project lockfile is unreadable (fail-closed).", isError: true)
+            return
+        }
+        let defaultTargets: Set<String>
+        if let preselectedAgentIds, !preselectedAgentIds.isEmpty {
+            defaultTargets = preselectedAgentIds
+        } else {
+            let enabled = ws.agentTargets.filter(\.isEnabled).map(\.id)
+            defaultTargets = Set(enabled.prefix(2))
+        }
+        mountToProjectContext = MountToProjectContext(
+            skillName: skillName,
+            workspace: ws,
+            initialMode: ws.effectiveMountMode(defaults: settings),
+            initialAutoGitExclude: ws.effectiveAutoGitExclude(defaults: settings),
+            initialSelectedAgentIds: defaultTargets
+        )
+    }
+
+    func executeMountToProject(_ plan: DryRunPlan, workspace: ProjectWorkspace) async -> Bool {
+        activeMutationCount += 1
+        defer { activeMutationCount -= 1 }
+
+        do {
+            try await coordinator.performMutation { paths, _ in
+                let op = ProjectMountOperation(paths: paths)
+                try op.executeMount(plan, workspace: workspace)
+            }
+            mountToProjectContext = nil
+            if sidebarSelection == .availableInLibrary {
+                sidebarSelection = .allSkills
+            }
+            rebindWatcherForCurrentScope()
+            rescan()
+            let modeDesc = (plan.projectMountMode == .personalSymlink)
+                ? "Symlinked\(plan.autoGitExclude ? " + .git/info/exclude" : "")"
+                : "Installed repo copy"
+            showToast(
+                title: "Mounted '\(plan.skillName.rawValue)' into \(workspace.name)",
+                subtitle: "\(modeDesc) across \(plan.targetAgentIds.count) agent(s)"
+            )
+            return true
+        } catch {
+            showToast(title: "Mount to project failed", subtitle: error.localizedDescription, isError: true)
+            return false
+        }
+    }
+
+    func unmountPersonalFromProject(skill: SkillRecord, target: ProjectAgentTarget) {
+        guard case .project(let ws) = activeScope else { return }
+        guard !skill.isProtected else { return }
+        let skillName = skill.name
+
+        Task {
+            activeMutationCount += 1
+            defer { activeMutationCount -= 1 }
+            do {
+                let outcome: MountOutcome = try await coordinator.performMutation { paths, _ in
+                    let op = ProjectMountOperation(paths: paths)
+                    return try op.unmountPersonalSymlink(skillName: skillName, target: target, workspace: ws)
+                }
+                switch outcome {
+                case .unmounted:
+                    rescan()
+                    showToast(
+                        title: "Unmounted '\(skillName.rawValue)' from \(target.displayName)",
+                        subtitle: "Removed symlink from \(ws.name)"
+                    )
+                case .alreadyInDesiredState:
+                    rescan()
+                case .conflictWithLocalCopy:
+                    requestProjectSafeDelete(skill: skill)
+                case .mounted:
+                    rescan()
+                }
+            } catch {
+                showToast(title: "Unmount failed", subtitle: error.localizedDescription, isError: true)
+            }
+        }
+    }
+
+    func requestPromoteToLibrary(skill: SkillRecord, sourceURL: URL? = nil) {
+        guard case .project(let ws) = activeScope else { return }
+        guard !skill.isProtected else {
+            showToast(title: "Skill is read-only", subtitle: skill.ownership.displayLabel, isError: true)
+            return
+        }
+        guard let src = sourceURL ?? skill.primarySourceURL else {
+            showToast(title: "No readable project skill directory found", isError: true)
+            return
+        }
+        promoteSheetContext = PromoteToLibraryContext(
+            skillName: skill.name,
+            sourceURL: src,
+            workspace: ws
+        )
+    }
+
+    func executePromoteToLibrary(_ plan: DryRunPlan, sourceProjectName: String) async -> Bool {
+        activeMutationCount += 1
+        defer { activeMutationCount -= 1 }
+        let globalTargets = settings.targets
+        do {
+            try await coordinator.performMutation { paths, gitService in
+                let op = PromoteToLibraryOperation(paths: paths)
+                try await op.execute(
+                    plan,
+                    allGlobalTargets: globalTargets,
+                    gitService: gitService,
+                    sourceProjectName: sourceProjectName
+                )
+            }
+            promoteSheetContext = nil
+            rescan(forceRefreshGlobalSnapshot: true)
+            showToast(
+                title: "Promoted '\(plan.skillName.rawValue)' to Global Library",
+                subtitle: "Committed snapshot in ~/.skillx/library/ · project files untouched"
+            )
+            return true
+        } catch {
+            showToast(title: "Promote to Library failed", subtitle: error.localizedDescription, isError: true)
+            return false
+        }
+    }
+
+    func requestIntraProjectSync(
+        skill: SkillRecord,
+        preferredSourceAgentId: String? = nil,
+        preferredDestinationIds: Set<String>? = nil
+    ) {
+        guard case .project(let ws) = activeScope else { return }
+        guard !skill.isProtected else {
+            showToast(title: "Skill is read-only", subtitle: skill.ownership.displayLabel, isError: true)
+            return
+        }
+        guard !isLockfileGuardTripped else {
+            showToast(title: "Mutations blocked", subtitle: "Project lockfile is unreadable (fail-closed).", isError: true)
+            return
+        }
+        let mountedValid = skill.agentInstances.filter { $0.mountState.isMounted && !$0.mountState.isBroken }
+        guard let firstSource = preferredSourceAgentId ?? mountedValid.first?.agentId else {
+            showToast(title: "No mounted source directory to sync from", isError: true)
+            return
+        }
+        let defaultDests: Set<String>
+        if let preferredDestinationIds {
+            defaultDests = preferredDestinationIds.subtracting([firstSource])
+        } else {
+            let otherMounted = Set(mountedValid.map(\.agentId)).subtracting([firstSource])
+            if !otherMounted.isEmpty {
+                defaultDests = otherMounted
+            } else {
+                let firstOther = ws.agentTargets.first(where: { $0.isEnabled && $0.id != firstSource })?.id
+                defaultDests = firstOther.map { [$0] } ?? []
+            }
+        }
+        intraProjectSyncContext = IntraProjectSyncContext(
+            skill: skill,
+            workspace: ws,
+            initialSourceAgentId: firstSource,
+            initialDestinationAgentIds: defaultDests,
+            initialSyncMode: ws.effectiveSyncMode(defaults: settings)
+        )
+    }
+
+    func executeIntraProjectSync(_ plan: DryRunPlan, workspace: ProjectWorkspace) async -> Bool {
+        activeMutationCount += 1
+        defer { activeMutationCount -= 1 }
+        do {
+            try await coordinator.performMutation { paths, _ in
+                let op = IntraProjectSyncOperation(paths: paths)
+                try op.execute(plan, workspace: workspace)
+            }
+            intraProjectSyncContext = nil
+            rebindWatcherForCurrentScope()
+            rescan()
+            let modeLabel = (plan.projectSyncMode == .relativeSymlink) ? "Relative Symlink" : "Copy"
+            showToast(
+                title: "Synced '\(plan.skillName.rawValue)' inside \(workspace.name)",
+                subtitle: "\(modeLabel) across \(plan.targetAgentIds.count) destination agent(s)"
+            )
+            return true
+        } catch {
+            showToast(title: "Intra-project sync failed", subtitle: error.localizedDescription, isError: true)
+            return false
+        }
+    }
+
+    func requestProjectSafeDelete(skill: SkillRecord) {
+        guard case .project(let ws) = activeScope else { return }
+        guard !skill.isProtected else {
+            showToast(title: "Skill is read-only", subtitle: skill.ownership.displayLabel, isError: true)
+            return
+        }
+        guard !isLockfileGuardTripped else {
+            showToast(title: "Mutations blocked", subtitle: "Project lockfile is unreadable (fail-closed).", isError: true)
+            return
+        }
+        let pathsCopy = paths
+        let skillName = skill.name
+        let expectedScopeKey = ws.scopeKey
+        Task.detached(priority: .userInitiated) {
+            do {
+                let op = SafeDeleteOperation(paths: pathsCopy)
+                let plan = try op.planProjectDelete(skillName: skillName, workspace: ws)
+                await MainActor.run { [weak self] in
+                    guard let self, self.activeScope.scopeKey == expectedScopeKey else { return }
+                    self.projectDeleteSheetContext = ProjectDeleteSheetContext(plan: plan, workspace: ws)
+                }
+            } catch {
+                await MainActor.run { [weak self] in
+                    self?.showToast(title: "Cannot remove '\(skillName.rawValue)'", subtitle: error.localizedDescription, isError: true)
+                }
+            }
+        }
+    }
+
+    func executeProjectSafeDelete(_ context: ProjectDeleteSheetContext) async -> Bool {
+        activeMutationCount += 1
+        defer { activeMutationCount -= 1 }
+        let plan = context.plan
+        let ws = context.workspace
+        do {
+            try await coordinator.performMutation { paths, _ in
+                let op = SafeDeleteOperation(paths: paths)
+                try op.executeProjectDelete(plan, workspace: ws)
+            }
+            projectDeleteSheetContext = nil
+            rescan()
+            showToast(
+                title: "Removed '\(plan.skillName.rawValue)' from \(ws.name)",
+                subtitle: "Global ~/.skillx/library/ and other projects were untouched"
+            )
+            return true
+        } catch {
+            showToast(title: "Remove from project failed", subtitle: error.localizedDescription, isError: true)
+            return false
+        }
+    }
+
     // MARK: - Profile Operations
 
     func switchProfile(_ profile: SkillProfile) {
         guard !isMutationModalOpen else { return }
-        guard !isLockfileGuardTripped else {
-            showToast(title: "Profile switch blocked", subtitle: "External lockfile is unreadable.", isError: true)
+        guard !isGlobalLockfileGuardTripped else {
+            showToast(title: "Profile switch blocked", subtitle: "Global external lockfile is unreadable.", isError: true)
             return
         }
 
-        let currentSkills = skills
+        let currentGlobalSkills = cachedGlobalSkills.isEmpty ? skills : cachedGlobalSkills
         let targets = settings.targets
 
         Task {
@@ -789,12 +1360,12 @@ final class AppStore {
             do {
                 let result: ProfileSwitchResult = try await coordinator.performMutation { paths, _ in
                     let switcher = ProfileSwitcher(paths: paths)
-                    return try switcher.applyProfile(profile, skills: currentSkills, targets: targets)
+                    return try switcher.applyProfile(profile, skills: currentGlobalSkills, targets: targets)
                 }
                 if let reloaded = try? store.loadProfiles() {
                     profilesFile = reloaded
                 }
-                rescan()
+                rescan(forceRefreshGlobalSnapshot: true)
                 var subtitle = "+\(result.mountedCount) mounted, -\(result.unmountedCount) unmounted · ak skills untouched"
                 if !result.skippedConflicts.isEmpty {
                     subtitle += " · \(result.skippedConflicts.count) conflict(s) skipped"

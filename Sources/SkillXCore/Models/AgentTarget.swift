@@ -133,6 +133,9 @@ public enum RootPathValidationError: Error, LocalizedError, Equatable, Sendable 
     case forbiddenSystemOrSensitivePath(String)
     case forbiddenSkillXOrAgentKitPath(String)
     case overlappingRoot(candidate: String, existing: String)
+    case duplicateProjectRoot(String)
+    case notADirectory(String)
+    case invalidRelativeSkillsPath(String)
 
     public var errorDescription: String? {
         switch self {
@@ -141,11 +144,17 @@ public enum RootPathValidationError: Error, LocalizedError, Equatable, Sendable 
         case .relativePathNotAllowed(let path):
             return "Path '\(path)' must be an absolute path or start with '~/'."
         case .forbiddenSystemOrSensitivePath(let path):
-            return "Path '\(path)' is a protected system, home, or credential directory and cannot be used as a skills root."
+            return "Path '\(path)' is a protected system, home, global agent, or credential directory and cannot be used."
         case .forbiddenSkillXOrAgentKitPath(let path):
             return "Path '\(path)' overlaps with SkillX internal storage or AgentKit state."
         case .overlappingRoot(let candidate, let existing):
             return "Path '\(candidate)' overlaps with existing root '\(existing)'."
+        case .duplicateProjectRoot(let path):
+            return "Project '\(path)' is already registered in SkillX."
+        case .notADirectory(let path):
+            return "Path '\(path)' does not exist or is not a directory."
+        case .invalidRelativeSkillsPath(let path):
+            return "Relative project skills path '\(path)' is invalid or unsafe."
         }
     }
 }
@@ -176,12 +185,26 @@ public struct RootPathValidator: Sendable {
     /// Handles dangling symlinks safely by reading `destinationOfSymbolicLink` via `lstat` so escaping
     /// dangling links like `leak -> ../../../.ssh/future` cannot bypass containment checks (Red-Team F5 / Review #3).
     public static func canonicalize(_ url: URL) -> URL {
-        canonicalizeInternal(url, maxSymlinkHops: 16)
+        canonicalizeInternal(url, maxSymlinkHops: 40).url
     }
 
-    private static func canonicalizeInternal(_ url: URL, maxSymlinkHops: Int) -> URL {
+    /// Resolves symlinks up to 40 hops (above POSIX `MAXSYMLINKS = 32`) and reports whether hop limit
+    /// was exhausted or the final resolved path is still a symlink, enabling fail-closed security guards.
+    public static func canonicalizeStrict(_ url: URL) -> (url: URL, fullyResolved: Bool) {
+        let res = canonicalizeInternal(url, maxSymlinkHops: 40)
+        if !res.fullyResolved {
+            return (res.url, false)
+        }
+        var st = stat()
+        if lstat(res.url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK {
+            return (res.url, false)
+        }
+        return (res.url, true)
+    }
+
+    private static func canonicalizeInternal(_ url: URL, maxSymlinkHops: Int) -> (url: URL, fullyResolved: Bool) {
         let standardized = url.standardizedFileURL
-        guard maxSymlinkHops > 0 else { return standardized }
+        guard maxSymlinkHops > 0 else { return (standardized, false) }
 
         let fm = FileManager.default
         var current = standardized
@@ -220,7 +243,7 @@ public struct RootPathValidator: Sendable {
         for component in trailingComponents.reversed() {
             resolved.appendPathComponent(component)
         }
-        return resolved.standardizedFileURL
+        return (resolved.standardizedFileURL, true)
     }
 
     /// Validates a single candidate root path against the denylist and optional peer roots.
@@ -306,6 +329,143 @@ public struct RootPathValidator: Sendable {
         }
 
         return candidate
+    }
+
+    /// Validates a manually registered project workspace root (Red-Team S3 / A2).
+    /// Blocks `/`, `~`, system dirs (`/Volumes` itself, while permitting project folders under `/Volumes/<ExternalDrive>/...`),
+    /// credential dirs, global agent dirs (`~/.claude`, `~/.agents`, `~/.codex`, `~/.cursor`, `~/.gemini`, `~/.config/opencode`),
+    /// `~/.skillx`, `~/.agentkit`, non-existent/non-directory paths, and exact duplicate canonical roots.
+    public func validateProjectRoot(
+        rawPath: String,
+        againstExisting existingRawPaths: [String] = []
+    ) throws -> URL {
+        let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw RootPathValidationError.emptyPath
+        }
+        guard trimmed == "~" || trimmed.hasPrefix("~/") || trimmed.hasPrefix("/") else {
+            throw RootPathValidationError.relativePathNotAllowed(trimmed)
+        }
+
+        let candidate = Self.expandPath(trimmed, homeDirectory: homeDirectory)
+        let candidatePath = normalizePathString(candidate.path)
+        let homePath = normalizePathString(homeDirectory.path)
+        let skillxPath = normalizePathString(skillxRoot.path)
+
+        // 1. Reject filesystem root, home root, and `/Volumes` root itself (permit `/Volumes/<vol>/<project>`)
+        if candidatePath == "/" || candidatePath == homePath || candidatePath == "/Volumes" {
+            throw RootPathValidationError.forbiddenSystemOrSensitivePath(candidatePath)
+        }
+
+        // 2. Reject system directories (exact or descendants)
+        let forbiddenSystemPrefixes = [
+            "/System",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/etc",
+            "/private/etc",
+            "/Library",
+            "/Applications",
+            "/dev",
+            "/proc"
+        ]
+        for prefix in forbiddenSystemPrefixes {
+            if isSameOrDescendant(candidatePath, of: prefix) {
+                throw RootPathValidationError.forbiddenSystemOrSensitivePath(candidatePath)
+            }
+        }
+        if candidatePath == "/var" || candidatePath == "/private/var" || candidatePath == "/private" {
+            throw RootPathValidationError.forbiddenSystemOrSensitivePath(candidatePath)
+        }
+
+        // 3. Reject sensitive credential directories AND global agent root directories under home (Red-Team S3)
+        let forbiddenHomeSubdirs = [
+            ".ssh",
+            ".gnupg",
+            ".aws",
+            ".kube",
+            ".docker",
+            ".netrc",
+            "Library/Keychains",
+            ".claude",
+            ".agents",
+            ".codex",
+            ".cursor",
+            ".gemini",
+            ".config/opencode"
+        ]
+        for sub in forbiddenHomeSubdirs {
+            let forbidden = normalizePathString(homeDirectory.appendingPathComponent(sub).path)
+            if isSameOrDescendant(candidatePath, of: forbidden) || isSameOrDescendant(forbidden, of: candidatePath) {
+                throw RootPathValidationError.forbiddenSystemOrSensitivePath(candidatePath)
+            }
+        }
+
+        // 4. Reject ~/.agentkit and ~/.skillx
+        let agentKitPath = normalizePathString(homeDirectory.appendingPathComponent(".agentkit").path)
+        if isSameOrDescendant(candidatePath, of: agentKitPath) || isSameOrDescendant(agentKitPath, of: candidatePath) {
+            throw RootPathValidationError.forbiddenSkillXOrAgentKitPath(candidatePath)
+        }
+        if isSameOrDescendant(candidatePath, of: skillxPath) || isSameOrDescendant(skillxPath, of: candidatePath) {
+            throw RootPathValidationError.forbiddenSkillXOrAgentKitPath(candidatePath)
+        }
+
+        // 5. Ensure directory exists on disk
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate.path, isDirectory: &isDir), isDir.boolValue else {
+            throw RootPathValidationError.notADirectory(candidatePath)
+        }
+
+        // 6. Reject exact duplicate canonical roots (while permitting nested monorepo packages — Red-Team A2)
+        for existingRaw in existingRawPaths {
+            let existing = Self.expandPath(existingRaw, homeDirectory: homeDirectory)
+            let existingPath = normalizePathString(existing.path)
+            if candidatePath == existingPath {
+                throw RootPathValidationError.duplicateProjectRoot(candidatePath)
+            }
+        }
+
+        return candidate
+    }
+
+    /// Validates a project-relative agent skills path such as `.claude/skills` or `.agents/skills` (Red-Team S3).
+    /// Rejects empty strings, absolute paths, leading `-`, backslashes, `.`/`..`, null bytes, and case-insensitive `.git`.
+    public static func validateProjectRelativeSkillsPath(_ rawRelativePath: String) throws -> String {
+        let trimmed = rawRelativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw RootPathValidationError.invalidRelativeSkillsPath(rawRelativePath)
+        }
+        if trimmed.hasPrefix("/") || trimmed.hasPrefix("~") || trimmed.hasPrefix("-") {
+            throw RootPathValidationError.invalidRelativeSkillsPath(trimmed)
+        }
+        if trimmed.contains("\\") || trimmed.contains("\0") {
+            throw RootPathValidationError.invalidRelativeSkillsPath(trimmed)
+        }
+
+        let rawComponents = trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        var cleaned: [String] = []
+        for component in rawComponents {
+            if component.isEmpty {
+                // Allow trailing slash only, reject double slash
+                if component == rawComponents.last && !cleaned.isEmpty {
+                    continue
+                }
+                throw RootPathValidationError.invalidRelativeSkillsPath(trimmed)
+            }
+            if component == "." || component == ".." || component.hasPrefix("-") {
+                throw RootPathValidationError.invalidRelativeSkillsPath(trimmed)
+            }
+            if component.lowercased() == ".git" {
+                throw RootPathValidationError.invalidRelativeSkillsPath(trimmed)
+            }
+            cleaned.append(component)
+        }
+
+        guard !cleaned.isEmpty else {
+            throw RootPathValidationError.invalidRelativeSkillsPath(trimmed)
+        }
+        return cleaned.joined(separator: "/")
     }
 
     private func normalizePathString(_ path: String) -> String {

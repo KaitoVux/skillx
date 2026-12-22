@@ -95,14 +95,42 @@ public struct SkillXSettings: Hashable, Sendable, Codable {
     public var schemaVersion: Int
     public var targets: [AgentTarget]
     public var defaultEditorBundleID: String
+    public var defaultProjectMountMode: ProjectMountMode
+    public var defaultProjectAutoGitExclude: Bool
+    public var defaultProjectSyncMode: ProjectSyncMode
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = 2,
         targets: [AgentTarget] = AgentTarget.defaultRegistry(),
-        defaultEditorBundleID: String = EditorAppOption.fallbackBundleID
+        defaultEditorBundleID: String = EditorAppOption.fallbackBundleID,
+        defaultProjectMountMode: ProjectMountMode = .personalSymlink,
+        defaultProjectAutoGitExclude: Bool = true,
+        defaultProjectSyncMode: ProjectSyncMode = .relativeSymlink
     ) {
         self.schemaVersion = schemaVersion
         self.targets = targets
         self.defaultEditorBundleID = defaultEditorBundleID
+        self.defaultProjectMountMode = defaultProjectMountMode
+        self.defaultProjectAutoGitExclude = defaultProjectAutoGitExclude
+        self.defaultProjectSyncMode = defaultProjectSyncMode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion
+        case targets
+        case defaultEditorBundleID
+        case defaultProjectMountMode
+        case defaultProjectAutoGitExclude
+        case defaultProjectSyncMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
+        self.targets = try c.decodeIfPresent([AgentTarget].self, forKey: .targets) ?? AgentTarget.defaultRegistry()
+        self.defaultEditorBundleID = try c.decodeIfPresent(String.self, forKey: .defaultEditorBundleID) ?? EditorAppOption.fallbackBundleID
+        self.defaultProjectMountMode = try c.decodeIfPresent(ProjectMountMode.self, forKey: .defaultProjectMountMode) ?? .personalSymlink
+        self.defaultProjectAutoGitExclude = try c.decodeIfPresent(Bool.self, forKey: .defaultProjectAutoGitExclude) ?? true
+        self.defaultProjectSyncMode = try c.decodeIfPresent(ProjectSyncMode.self, forKey: .defaultProjectSyncMode) ?? .relativeSymlink
     }
 }

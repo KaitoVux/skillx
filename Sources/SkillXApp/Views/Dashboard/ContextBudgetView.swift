@@ -1,17 +1,30 @@
 import SwiftUI
 import SkillXCore
 
-/// Context Budget & Health Dashboard with 4-segment stacked horizontal bars
-/// (AgentKit Base + Other External + SkillX Library + Unmanaged Local) (Red-Team F14).
+/// Context Budget & Health Dashboard with 4-segment stacked horizontal bars in Global scope
+/// and Effective Total (`Global + Project`) stacked bars with per-agent shadowing deduplication in Project scope.
 struct ContextBudgetView: View {
     @Bindable var store: AppStore
+
+    private enum ProjectBudgetViewMode: String, CaseIterable, Identifiable {
+        case effectiveTotal = "Effective Total"
+        case projectOnly = "Project Only"
+        case globalBase = "Global Base"
+        var id: String { rawValue }
+    }
+
+    @State private var projectBudgetMode: ProjectBudgetViewMode = .effectiveTotal
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 kpiStrip
-                perAgentBudgetCard
+                if store.activeScope.isProject {
+                    effectiveProjectBudgetCard
+                } else {
+                    perAgentBudgetCard
+                }
                 healthChecklistCard
             }
             .padding(24)
@@ -20,12 +33,37 @@ struct ContextBudgetView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Context Budget & Health")
-                .font(.system(size: 20, weight: .semibold))
-            Text("Estimated system-prompt metadata overhead per agent turn (name + description + framing) and actionable diagnostics.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("Context Budget & Health")
+                        .font(.system(size: 20, weight: .semibold))
+                    if let ws = store.activeScope.projectWorkspace {
+                        Text("\(ws.name) · Global + Project")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(DesignTokens.projectScope.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(DesignTokens.projectScopeText)
+                    }
+                }
+                Text(store.activeScope.isProject
+                     ? "Effective startup system-prompt metadata overhead per agent turn (Global + Project combined, deduplicating shadowed global skills and inherited .agents/skills)."
+                     : "Estimated system-prompt metadata overhead per agent turn (name + description + framing) and actionable diagnostics.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if store.activeScope.isProject {
+                Picker("View Mode", selection: $projectBudgetMode) {
+                    ForEach(ProjectBudgetViewMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 310)
+            }
         }
     }
 
@@ -33,30 +71,184 @@ struct ContextBudgetView: View {
 
     private var kpiStrip: some View {
         HStack(spacing: 12) {
-            kpiCard(
-                title: "Total Unique Skills",
-                value: "\(store.totalSkillCount)",
-                symbol: "square.stack.3d.up",
-                tint: .accentColor
+            if store.activeScope.isProject {
+                let shadowedCount = store.skills.filter(\.shadowsGlobalSkill).count
+                let maxEffective = store.effectiveProjectTokenBreakdowns.map(\.totalTokens).max() ?? 0
+                kpiCard(
+                    title: "Project Skills",
+                    value: "\(store.totalSkillCount)",
+                    symbol: "square.stack.3d.up",
+                    tint: DesignTokens.projectScopeText
+                )
+                kpiCard(
+                    title: "Peak Effective Load",
+                    value: "~\(DesignTokens.formatTokens(maxEffective))t",
+                    symbol: "gauge.with.dots.needle.50percent",
+                    tint: maxEffective > TokenEstimator.softBudgetLimit ? DesignTokens.statusDrifted : .accentColor
+                )
+                kpiCard(
+                    title: "Shadowed Global",
+                    value: "\(shadowedCount)",
+                    symbol: "square.2.layers.3d.top.filled",
+                    tint: shadowedCount > 0 ? DesignTokens.statusDrifted : .secondary
+                )
+                kpiCard(
+                    title: "Drifted / Issues",
+                    value: "\(store.driftedCount) / \(store.healthIssuesCount)",
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: (store.driftedCount + store.healthIssuesCount) > 0 ? DesignTokens.statusDrifted : DesignTokens.statusSynced
+                )
+            } else {
+                kpiCard(
+                    title: "Total Unique Skills",
+                    value: "\(store.totalSkillCount)",
+                    symbol: "square.stack.3d.up",
+                    tint: .accentColor
+                )
+                kpiCard(
+                    title: "External Protected",
+                    value: "\(store.agentKitCount + store.otherExternalCount)",
+                    symbol: "lock.fill",
+                    tint: DesignTokens.ownerAgentKit
+                )
+                kpiCard(
+                    title: "User Manageable",
+                    value: "\(store.skillXCount + store.unmanagedCount)",
+                    symbol: "checkmark.seal",
+                    tint: DesignTokens.ownerSkillX
+                )
+                kpiCard(
+                    title: "Drifted / Issues",
+                    value: "\(store.driftedCount) / \(store.healthIssuesCount)",
+                    symbol: "exclamationmark.triangle.fill",
+                    tint: (store.driftedCount + store.healthIssuesCount) > 0 ? DesignTokens.statusDrifted : DesignTokens.statusSynced
+                )
+            }
+        }
+    }
+
+    // MARK: - Effective Total (Global + Project) Stacked Bars
+
+    private var effectiveProjectBudgetCard: some View {
+        let displayedMax = store.effectiveProjectTokenBreakdowns.map { displayedTokens(for: $0) }.max() ?? TokenEstimator.softBudgetLimit
+        let maxTokens = max(TokenEstimator.softBudgetLimit + 2000, displayedMax)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("PER-AGENT METADATA TOKEN BUDGET (\(projectBudgetMode.rawValue.uppercased()))")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                HStack(spacing: 12) {
+                    legendItem("Global Base", DesignTokens.ownerAgentKit)
+                    legendItem("Project Additions", DesignTokens.projectScope)
+                    legendItem("15k Soft Limit", DesignTokens.statusDrifted)
+                }
+            }
+
+            VStack(spacing: 14) {
+                ForEach(store.effectiveProjectTokenBreakdowns) { breakdown in
+                    effectiveAgentBarRow(breakdown, maxScale: maxTokens)
+                }
+            }
+            .padding(16)
+            .background(DesignTokens.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(DesignTokens.borderSubtle, lineWidth: 1)
             )
-            kpiCard(
-                title: "External Protected",
-                value: "\(store.agentKitCount + store.otherExternalCount)",
-                symbol: "lock.fill",
-                tint: DesignTokens.ownerAgentKit
-            )
-            kpiCard(
-                title: "User Manageable",
-                value: "\(store.skillXCount + store.unmanagedCount)",
-                symbol: "checkmark.seal",
-                tint: DesignTokens.ownerSkillX
-            )
-            kpiCard(
-                title: "Drifted / Issues",
-                value: "\(store.driftedCount) / \(store.healthIssuesCount)",
-                symbol: "exclamationmark.triangle.fill",
-                tint: (store.driftedCount + store.healthIssuesCount) > 0 ? DesignTokens.statusDrifted : DesignTokens.statusSynced
-            )
+        }
+    }
+
+    private func displayedTokens(for b: EffectiveAgentTokenBreakdown) -> Int {
+        switch projectBudgetMode {
+        case .effectiveTotal: return b.totalTokens
+        case .projectOnly: return b.projectTokens
+        case .globalBase: return b.globalTokens
+        }
+    }
+
+    private func effectiveAgentBarRow(_ b: EffectiveAgentTokenBreakdown, maxScale: Int) -> some View {
+        let shownTokens = displayedTokens(for: b)
+        let shownCount: Int = {
+            switch projectBudgetMode {
+            case .effectiveTotal: return b.totalActiveCount
+            case .projectOnly: return b.projectActiveCount
+            case .globalBase: return b.globalActiveCount
+            }
+        }()
+        let isOverSoftBudget = shownTokens > TokenEstimator.softBudgetLimit
+        let globalPortion = (projectBudgetMode == .projectOnly) ? 0 : b.globalTokens
+        let projectPortion = (projectBudgetMode == .globalBase) ? 0 : b.projectTokens
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                HStack(spacing: 7) {
+                    AgentIconView(agentId: b.agentId, size: 15)
+                    Text(b.agentDisplayName)
+                        .font(.system(size: 13, weight: .medium))
+                    if b.inheritedCount > 0 {
+                        Text("+\(b.inheritedCount) via .agents")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(DesignTokens.surfaceElevated, in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(.secondary)
+                    }
+                    if b.shadowedGlobalCount > 0 && projectBudgetMode == .effectiveTotal {
+                        Text("-\(b.shadowedGlobalCount) shadowed")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(DesignTokens.statusDrifted.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(DesignTokens.statusDriftedText)
+                    }
+                }
+                Spacer()
+                Text("~\(DesignTokens.formatTokens(shownTokens)) tokens · \(shownCount) skills")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(isOverSoftBudget ? DesignTokens.statusDriftedText : .secondary)
+            }
+
+            GeometryReader { geo in
+                let width = max(geo.size.width, 1)
+                let scale = CGFloat(max(maxScale, 1))
+                let gW = width * CGFloat(globalPortion) / scale
+                let pW = width * CGFloat(projectPortion) / scale
+                let markerX = width * CGFloat(TokenEstimator.softBudgetLimit) / scale
+
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(DesignTokens.borderSubtle)
+                        .frame(height: 12)
+
+                    HStack(spacing: 1) {
+                        if gW > 0 { Rectangle().fill(DesignTokens.ownerAgentKit.opacity(0.85)).frame(width: gW) }
+                        if pW > 0 { Rectangle().fill(DesignTokens.projectScope).frame(width: pW) }
+                    }
+                    .frame(height: 12)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+
+                    Rectangle()
+                        .fill(DesignTokens.statusDrifted.opacity(0.85))
+                        .frame(width: 1.5, height: 18)
+                        .offset(x: min(markerX, width - 2))
+                        .help("Soft recommended metadata budget: 15,000 tokens")
+                }
+            }
+            .frame(height: 18)
+
+            HStack(spacing: 12) {
+                Text("global: \(DesignTokens.formatTokens(b.globalTokens)) (\(b.globalActiveCount))")
+                Text("project: +\(DesignTokens.formatTokens(b.projectTokens)) (\(b.projectActiveCount))")
+                    .foregroundStyle(DesignTokens.projectScopeText)
+                Text("ak: \(DesignTokens.formatTokens(b.agentKitTokens))")
+                Text("SX: \(DesignTokens.formatTokens(b.skillXTokens))")
+            }
+            .font(.system(size: 10.5, design: .monospaced))
+            .foregroundStyle(.tertiary)
         }
     }
 
@@ -258,7 +450,7 @@ private struct ChecklistIssueRow: View {
                     HStack(spacing: 6) {
                         Text(skill.name.rawValue)
                             .font(.system(size: 13, weight: .medium))
-                        OwnershipBadge(tier: skill.ownership)
+                        OwnershipBadge(tier: skill.ownership, isProjectScope: skill.isProjectScope)
                     }
                     Text(skill.healthFindings.first?.message ?? "Content diverged across mounted directories.")
                         .font(.system(size: 11.5))

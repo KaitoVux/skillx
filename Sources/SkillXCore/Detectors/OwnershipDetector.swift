@@ -71,6 +71,23 @@ public struct CompositeOwnershipResolver: Sendable {
         ])
     }
 
+    /// Scope-aware resolver factory: Global uses global lockfiles; Project uses project-local
+    /// `skills-lock.json` and project-scoped AgentKit state so corrupt lockfiles fail-closed per scope.
+    public static func forScope(_ scope: SkillScope, paths: SkillXPaths) -> CompositeOwnershipResolver {
+        switch scope {
+        case .global:
+            return standard(paths: paths)
+        case .project(let workspace):
+            let projectRoot = workspace.resolvedRootURL(homeDirectory: paths.homeDirectory)
+            return CompositeOwnershipResolver(detectors: [
+                AgentKitDetector(paths: paths, projectRoot: projectRoot),
+                PluginAndBuiltinDetector(),
+                ProjectSkillsCLIDetector(projectRoot: projectRoot),
+                SkillXLibraryDetector(libraryDirectory: paths.libraryDirectory)
+            ])
+        }
+    }
+
     public var allLockfileErrors: [LockfileError] {
         var seen = Set<String>()
         var result: [LockfileError] = []

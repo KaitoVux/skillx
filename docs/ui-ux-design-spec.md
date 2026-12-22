@@ -216,4 +216,5 @@ Lightweight `300pt` popover from the macOS menu bar:
 
 ## 5. Interactive Prototype
 
-Open [ui-ux-prototype.html](./ui-ux-prototype.html) in Safari or Chrome to click through all screens, test Light/Dark mode, toggle Agent Matrix mounts, inspect Side-by-Side Drift Diffs, preview the Move to Library Dry-Run sheet, switch Profiles from the Menu Bar popover, and verify the Read-Only AgentKit (`ak`) lock guard.
+- **Global Scope:** Open [ui-ux-prototype.html](./ui-ux-prototype.html) in Safari or Chrome to click through Global screens, Light/Dark mode, Agent Matrix mounts, Side-by-Side Drift Diffs, Move to Library Dry-Run sheet, Profiles, and Read-Only AgentKit (`ak`) lock guard.
+- **Project Scope:** Open [ui-ux-prototype-project-scope.html](./ui-ux-prototype-project-scope.html) to click through the compact 1-row Workspace Scope Switcher (`Global (~)` + manually registered Projects), configurable Library-to-Project Mount (`Personal Symlink + .git/info/exclude` vs `Install Copy`), non-destructive Promote to Global Library, configurable Intra-Project Sync (`Relative Symlink` vs `Copy`), Scoped Safe Delete, Project Settings, and Effective Total (`Global + Project`) Context Budget.

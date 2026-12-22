@@ -44,37 +44,55 @@ struct MainWindowView: View {
                     )
                     .help("FSEvents live filesystem watcher")
 
-                    // Profile Picker with clear label
-                    Menu {
-                        ForEach(store.profilesFile.profiles) { profile in
-                            Button {
-                                if profile.id != store.profilesFile.activeProfileId {
-                                    store.switchProfile(profile)
-                                }
-                            } label: {
-                                if profile.id == store.profilesFile.activeProfileId {
-                                    Label(profile.name, systemImage: "checkmark")
-                                } else {
-                                    Text(profile.name)
-                                }
+                    // Profile Picker in Global scope, or active Project Policy pill in Project scope
+                    if let ws = store.activeScope.projectWorkspace {
+                        Button {
+                            store.editingProject = ws
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(DesignTokens.projectScope)
+                                    .frame(width: 6.5, height: 6.5)
+                                Text(ws.name)
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("· \(ws.effectiveMountMode(defaults: store.settings).shortLabel) / \(ws.effectiveSyncMode(defaults: store.settings).shortLabel)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        Divider()
-                        Button("New Profile…") {
-                            store.editingProfile = nil
-                            store.isProfileEditorPresented = true
+                        .help("Configure project mount & sync modes")
+                    } else {
+                        Menu {
+                            ForEach(store.profilesFile.profiles) { profile in
+                                Button {
+                                    if profile.id != store.profilesFile.activeProfileId {
+                                        store.switchProfile(profile)
+                                    }
+                                } label: {
+                                    if profile.id == store.profilesFile.activeProfileId {
+                                        Label(profile.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(profile.name)
+                                    }
+                                }
+                            }
+                            Divider()
+                            Button("New Profile…") {
+                                store.editingProfile = nil
+                                store.isProfileEditorPresented = true
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "person.2.crop.square.stack")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                                Text("Profile: \(store.activeProfile?.name ?? "Default")")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
                         }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "person.2.crop.square.stack")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                            Text("Profile: \(store.activeProfile?.name ?? "Default")")
-                                .font(.system(size: 12, weight: .medium))
-                        }
+                        .disabled(store.isMutationModalOpen)
+                        .help("Switch active Global SkillX Profile")
                     }
-                    .disabled(store.isMutationModalOpen)
-                    .help("Switch active SkillX Profile")
 
                     Button {
                         store.rescan()
@@ -133,6 +151,30 @@ struct MainWindowView: View {
         }
         .sheet(isPresented: $store.isProfileEditorPresented) {
             ProfileEditorSheet(store: store)
+        }
+        .sheet(item: $store.mountToProjectContext) { ctx in
+            MountToProjectSheet(store: store, context: ctx)
+        }
+        .sheet(item: $store.promoteSheetContext) { ctx in
+            PromoteToLibrarySheet(store: store, context: ctx)
+        }
+        .sheet(item: $store.intraProjectSyncContext) { ctx in
+            IntraProjectSyncSheet(store: store, context: ctx)
+        }
+        .sheet(item: $store.projectDeleteSheetContext) { ctx in
+            DryRunConfirmationSheet(
+                title: "Remove '\(ctx.plan.skillName.rawValue)' from \(ctx.workspace.name)",
+                subtitle: "Deletes/unlinks strictly inside this project. ~/.skillx/library/ and Global mounts are never modified.",
+                confirmLabel: "Remove from Project",
+                isDestructive: true,
+                plan: ctx.plan,
+                isExecuting: store.isExecutingMutation
+            ) {
+                Task { _ = await store.executeProjectSafeDelete(ctx) }
+            }
+        }
+        .sheet(item: $store.editingProject) { ws in
+            ProjectSettingsSheet(store: store, workspace: ws)
         }
     }
 }

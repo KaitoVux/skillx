@@ -50,4 +50,17 @@ struct RealHostReadOnlySmokeTests {
             #expect(orca.isProtected)
         }
     }
+
+    @Test("Read-only project-scope smoke scan of current repository completes cleanly without disk writes")
+    func projectScopeReadOnlySmokeScan() throws {
+        guard ProcessInfo.processInfo.environment["SKILLX_RUN_HOST_SMOKE"] == "1" else {
+            return
+        }
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let paths = SkillXPaths(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+        let ws = ProjectWorkspace(name: cwd.lastPathComponent, rootPath: cwd.path)
+        let result = DirectoryScanner(paths: paths).scanProject(workspace: ws)
+        #expect(result.isGitRepository)
+        #expect(result.escapedAgentRootErrors.isEmpty)
+    }
 }

@@ -24,7 +24,7 @@ struct OverviewMountsTab: View {
         VStack(spacing: 0) {
             // Card Header bar inside the card
             HStack {
-                Text("AGENT MOUNT MATRIX")
+                Text(store.activeScope.isProject ? "PROJECT AGENT MOUNT MATRIX" : "AGENT MOUNT MATRIX")
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(0.5)
                     .foregroundStyle(.tertiary)
@@ -33,6 +33,10 @@ struct OverviewMountsTab: View {
                     Label("Locked by external manager", systemImage: "lock.fill")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(DesignTokens.ownershipColor(for: skill.ownership))
+                } else if let ws = store.activeScope.projectWorkspace {
+                    Text("Mount: \(ws.effectiveMountMode(defaults: store.settings).shortLabel) · Sync: \(ws.effectiveSyncMode(defaults: store.settings).shortLabel)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 } else if skill.ownership.isUnmanagedLocal {
                     Text("Move to Library to toggle symlinks")
                         .font(.system(size: 11))
@@ -49,7 +53,7 @@ struct OverviewMountsTab: View {
 
             Divider().overlay(DesignTokens.borderSubtle)
 
-            ForEach(Array(store.settings.targets.filter(\.isEnabled).enumerated()), id: \.element.id) { index, target in
+            ForEach(Array(store.activeDisplayTargets.filter(\.isEnabled).enumerated()), id: \.element.id) { index, target in
                 if index > 0 {
                     Divider().overlay(DesignTokens.borderSubtle)
                 }
@@ -75,6 +79,23 @@ struct OverviewMountsTab: View {
             if case .symlink = state { return true }
             return false
         }()
+        let displayPath: String = {
+            if isInheritedOnly, let inherited {
+                if let ws = store.activeScope.projectWorkspace,
+                   let inheritedTarget = ws.agentTargets.first(where: { $0.id == inherited.agentId }) {
+                    return "\(inheritedTarget.relativeSkillsPath) (inherited)"
+                }
+                if let globalInherited = store.settings.targets.first(where: { $0.id == inherited.agentId }) {
+                    return "\(globalInherited.skillsPath) (inherited)"
+                }
+                return "\(inherited.agentDisplayName) (inherited)"
+            }
+            if let ws = store.activeScope.projectWorkspace,
+               let projTarget = ws.agentTargets.first(where: { $0.id == target.id }) {
+                return projTarget.relativeSkillsPath
+            }
+            return target.skillsPath
+        }()
 
         HStack(spacing: 12) {
             // Col 1: Agent brand icon + name (148pt)
@@ -87,20 +108,32 @@ struct OverviewMountsTab: View {
             .frame(width: 148, alignment: .leading)
 
             // Col 2: Monospace path (flexible)
-            Text(isInheritedOnly ? "~/.agents/skills (inherited)" : target.skillsPath)
+            Text(displayPath)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Col 3: State Tag (188pt with fixedSize pills so text never wraps mid-word)
+            // Col 3: State Tag (196pt with fixedSize pills so text never wraps mid-word)
             HStack(spacing: 6) {
                 if isInheritedOnly {
                     inheritedSharedPill(inherited!)
                 } else {
                     mountStatePill(state)
-                    if isRedundantDuplicate {
+                    if store.activeScope.isProject, let inst = instance, let gitLabel = inst.gitTrackingState.badgeLabel {
+                        let color: Color = inst.gitTrackingState == .tracked
+                            ? DesignTokens.gitTracked
+                            : (inst.gitTrackingState == .ignoredOrExcluded ? DesignTokens.statusSyncedText : DesignTokens.statusDriftedText)
+                        Text(gitLabel)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 2)
+                            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(color)
+                    } else if isRedundantDuplicate {
                         Text("+ Shared")
                             .font(.system(size: 10, weight: .medium))
                             .lineLimit(1)
@@ -110,12 +143,12 @@ struct OverviewMountsTab: View {
                             .background(DesignTokens.surfaceHover, in: RoundedRectangle(cornerRadius: 4))
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(DesignTokens.borderSubtle, lineWidth: 1))
                             .foregroundStyle(.secondary)
-                            .help("\(target.displayName) already reads ~/.agents/skills automatically; direct mount in \(target.skillsPath) is optional.")
+                            .help("\(target.displayName) already reads shared skills automatically; direct mount is optional.")
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .frame(width: 188, alignment: .leading)
+            .frame(width: 196, alignment: .leading)
 
             // Col 4: Lock or Switch (52pt)
             Group {
@@ -129,6 +162,35 @@ struct OverviewMountsTab: View {
                     Text("Manual")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
+                } else if let ws = store.activeScope.projectWorkspace {
+                    let isDirectPersonalLibLink: Bool = {
+                        if case .symlink = state, skill.ownership.isSkillXManaged { return true }
+                        return false
+                    }()
+                    let isCurrentlyOn = state.isMounted && !state.isBroken
+                    Toggle("", isOn: Binding<Bool>(
+                        get: { isCurrentlyOn },
+                        set: { desired in
+                            if desired {
+                                if skill.isAvailableFromLibraryOnly || skill.ownership.isSkillXManaged {
+                                    store.requestMountToProject(skillName: skill.name, preselectedAgentIds: [target.id])
+                                } else {
+                                    store.requestIntraProjectSync(skill: skill, preferredDestinationIds: [target.id])
+                                }
+                            } else if isDirectPersonalLibLink,
+                                      let projTarget = ws.agentTargets.first(where: { $0.id == target.id }) {
+                                store.unmountPersonalFromProject(skill: skill, target: projTarget)
+                            }
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(store.isLockfileGuardTripped || store.isExecutingMutation || (isCurrentlyOn && !isDirectPersonalLibLink))
+                    .help((isCurrentlyOn && !isDirectPersonalLibLink)
+                          ? "Repo files & relative symlinks are removed via 'Delete from Project…' to protect Git-tracked files."
+                          : "Toggle \(skill.name.rawValue) in \(target.displayName)")
+                    .accessibilityLabel("Toggle \(skill.name.rawValue) in \(target.displayName)")
                 } else if skill.ownership.isSkillXManaged {
                     Toggle("", isOn: Binding<Bool>(
                         get: { isMountedSymlink },
@@ -167,10 +229,20 @@ struct OverviewMountsTab: View {
         let isAk = inherited.ownership.isAgentKit
         let fg = isAk ? DesignTokens.ownerAgentKit : DesignTokens.ownerExternal
         let bg = isAk ? DesignTokens.ownerAgentKit.opacity(0.14) : DesignTokens.surfaceHover
+        let inheritedShortRoot: String = {
+            if let ws = store.activeScope.projectWorkspace,
+               let t = ws.agentTargets.first(where: { $0.id == inherited.agentId }) {
+                return t.relativeSkillsPath.replacingOccurrences(of: "/skills", with: "")
+            }
+            if let t = store.settings.targets.first(where: { $0.id == inherited.agentId }) {
+                return t.skillsPath.replacingOccurrences(of: "/skills", with: "")
+            }
+            return inherited.agentDisplayName
+        }()
         HStack(spacing: 4) {
             Image(systemName: "arrow.turn.down.right")
                 .font(.system(size: 9.5))
-            Text(isAk ? "ak via ~/.agents" : "via ~/.agents")
+            Text(isAk ? "ak via \(inheritedShortRoot)" : "via \(inheritedShortRoot)")
                 .font(.system(size: 10.5, weight: .medium))
                 .lineLimit(1)
         }
@@ -180,7 +252,7 @@ struct OverviewMountsTab: View {
         .background(bg, in: RoundedRectangle(cornerRadius: 5))
         .overlay(RoundedRectangle(cornerRadius: 5).stroke(fg.opacity(0.25), lineWidth: 1))
         .foregroundStyle(fg)
-        .help("Active automatically via shared root ~/.agents/skills")
+        .help("Active automatically via shared root \(inheritedShortRoot)")
     }
 
     @ViewBuilder
@@ -195,6 +267,8 @@ struct OverviewMountsTab: View {
                 switch state {
                 case .symlink:
                     return (DesignTokens.statusSynced.opacity(0.14), DesignTokens.statusSyncedText, "link")
+                case .relativeSymlink:
+                    return (DesignTokens.accentPrimary.opacity(0.15), DesignTokens.accentPrimary, "arrow.turn.down.right")
                 case .copy:
                     return (DesignTokens.statusDrifted.opacity(0.14), DesignTokens.statusDriftedText, "doc.on.doc")
                 case .agentKitCopy:

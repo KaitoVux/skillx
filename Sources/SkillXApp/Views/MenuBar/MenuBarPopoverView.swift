@@ -15,12 +15,22 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(Color.accentColor)
                 Text("SkillX")
                     .font(.system(size: 13.5, weight: .semibold))
+                Text(store.activeScope.displayName)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        (store.activeScope.isProject ? DesignTokens.projectScope : DesignTokens.accentPrimary).opacity(0.15),
+                        in: RoundedRectangle(cornerRadius: 4)
+                    )
+                    .foregroundStyle(store.activeScope.isProject ? DesignTokens.projectScopeText : DesignTokens.accentPrimary)
+                    .lineLimit(1)
                 Spacer()
                 HStack(spacing: 5) {
                     Circle()
                         .fill(store.isWatcherLive ? DesignTokens.statusSynced : DesignTokens.statusDrifted)
                         .frame(width: 7, height: 7)
-                    Text(store.isWatcherLive ? "FSEvents Live" : "Idle")
+                    Text(store.isWatcherLive ? "Live" : "Idle")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -43,12 +53,12 @@ struct MenuBarPopoverView: View {
             // Active Profile Radio Switcher
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("ACTIVE PROFILE")
+                    Text("GLOBAL PROFILES")
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(0.5)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(store.skillXCount) SX + \(store.agentKitCount) ak")
+                    Text("\(store.globalSkillXCount) SX + \(store.globalAgentKitCount) ak")
                         .font(.system(size: 10.5))
                         .monospacedDigit()
                         .foregroundStyle(.tertiary)
@@ -77,7 +87,7 @@ struct MenuBarPopoverView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.isMutationModalOpen || store.isLockfileGuardTripped)
+                    .disabled(store.isMutationModalOpen || store.isGlobalLockfileGuardTripped)
                 }
             }
 
@@ -90,17 +100,33 @@ struct MenuBarPopoverView: View {
                     .tracking(0.5)
                     .foregroundStyle(.secondary)
 
-                ForEach(store.agentTokenBreakdowns.prefix(5)) { b in
-                    HStack(spacing: 6) {
-                        AgentIconView(agentId: b.agentId, size: 13)
-                        Text(b.agentDisplayName)
-                            .font(.system(size: 12))
-                            .lineLimit(1)
-                        Spacer()
-                        Text("\(b.activeCount) · ~\(b.totalTokens.formatted())t")
-                            .font(.system(size: 11, design: .monospaced))
-                            .monospacedDigit()
-                            .foregroundStyle(b.totalTokens > TokenEstimator.softBudgetLimit ? DesignTokens.statusDrifted : .secondary)
+                if store.activeScope.isProject {
+                    ForEach(store.effectiveProjectTokenBreakdowns.prefix(5)) { b in
+                        HStack(spacing: 6) {
+                            AgentIconView(agentId: b.agentId, size: 13)
+                            Text(b.agentDisplayName)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(b.totalActiveCount) · ~\(b.totalTokens.formatted())t")
+                                .font(.system(size: 11, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(b.totalTokens > TokenEstimator.softBudgetLimit ? DesignTokens.statusDrifted : .secondary)
+                        }
+                    }
+                } else {
+                    ForEach(store.agentTokenBreakdowns.prefix(5)) { b in
+                        HStack(spacing: 6) {
+                            AgentIconView(agentId: b.agentId, size: 13)
+                            Text(b.agentDisplayName)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                            Spacer()
+                            Text("\(b.activeCount) · ~\(b.totalTokens.formatted())t")
+                                .font(.system(size: 11, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(b.totalTokens > TokenEstimator.softBudgetLimit ? DesignTokens.statusDrifted : .secondary)
+                        }
                     }
                 }
             }

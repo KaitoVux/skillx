@@ -185,6 +185,7 @@ public enum OwnershipTier: Hashable, Sendable, Codable {
 
 public enum MountState: Hashable, Sendable, Codable {
     case symlink(target: URL)
+    case relativeSymlink(rawTarget: String, resolved: URL)
     case copy
     case agentKitCopy
     case brokenSymlink(target: String)
@@ -193,6 +194,7 @@ public enum MountState: Hashable, Sendable, Codable {
     public var label: String {
         switch self {
         case .symlink: return "Symlink"
+        case .relativeSymlink: return "Rel Link"
         case .copy: return "Copy"
         case .agentKitCopy: return "ak Copy"
         case .brokenSymlink: return "Broken Symlink"
@@ -208,6 +210,13 @@ public enum MountState: Hashable, Sendable, Codable {
     public var isMounted: Bool {
         if case .notMounted = self { return false }
         return true
+    }
+
+    public var isSymlinkLike: Bool {
+        switch self {
+        case .symlink, .relativeSymlink: return true
+        default: return false
+        }
     }
 }
 
@@ -308,6 +317,8 @@ public struct SkillInstance: Identifiable, Hashable, Sendable, Codable {
     public let hasSensitiveFiles: Bool
     public let sensitiveFiles: [String]
     public let frontmatter: SkillFrontmatter?
+    public let scopeKey: String
+    public let gitTrackingState: GitTrackingState
 
     public init(
         agentId: String,
@@ -322,9 +333,11 @@ public struct SkillInstance: Identifiable, Hashable, Sendable, Codable {
         diskBytes: Int64,
         hasSensitiveFiles: Bool = false,
         sensitiveFiles: [String] = [],
-        frontmatter: SkillFrontmatter? = nil
+        frontmatter: SkillFrontmatter? = nil,
+        scopeKey: String = "global",
+        gitTrackingState: GitTrackingState = .nonGitRepo
     ) {
-        self.id = "\(agentId)::\(path.path)"
+        self.id = "\(scopeKey)::\(agentId)::\(path.path)"
         self.agentId = agentId
         self.agentDisplayName = agentDisplayName
         self.path = path
@@ -338,6 +351,8 @@ public struct SkillInstance: Identifiable, Hashable, Sendable, Codable {
         self.hasSensitiveFiles = hasSensitiveFiles
         self.sensitiveFiles = sensitiveFiles
         self.frontmatter = frontmatter
+        self.scopeKey = scopeKey
+        self.gitTrackingState = gitTrackingState
     }
 }
 
@@ -401,6 +416,10 @@ public struct SkillRecord: Identifiable, Hashable, Sendable, Codable {
     public let hasSensitiveFiles: Bool
     public let sensitiveFiles: [String]
     public let frontmatter: SkillFrontmatter?
+    public let scopeKey: String
+    public let shadowsGlobalSkill: Bool
+    public let isAvailableFromLibraryOnly: Bool
+    public let gitTrackingSummary: GitTrackingState
 
     public init(
         name: SkillName,
@@ -417,9 +436,15 @@ public struct SkillRecord: Identifiable, Hashable, Sendable, Codable {
         totalDiskBytes: Int64,
         hasSensitiveFiles: Bool,
         sensitiveFiles: [String],
-        frontmatter: SkillFrontmatter?
+        frontmatter: SkillFrontmatter?,
+        scopeKey: String = "global",
+        shadowsGlobalSkill: Bool = false,
+        isAvailableFromLibraryOnly: Bool = false,
+        gitTrackingSummary: GitTrackingState = .nonGitRepo
     ) {
-        self.id = name.rawValue
+        self.id = scopeKey == "global"
+            ? name.rawValue
+            : (isAvailableFromLibraryOnly ? "\(scopeKey)::avail::\(name.rawValue)" : "\(scopeKey)::\(name.rawValue)")
         self.name = name
         self.displayName = displayName
         self.description = description
@@ -435,9 +460,15 @@ public struct SkillRecord: Identifiable, Hashable, Sendable, Codable {
         self.hasSensitiveFiles = hasSensitiveFiles
         self.sensitiveFiles = sensitiveFiles
         self.frontmatter = frontmatter
+        self.scopeKey = scopeKey
+        self.shadowsGlobalSkill = shadowsGlobalSkill
+        self.isAvailableFromLibraryOnly = isAvailableFromLibraryOnly
+        self.gitTrackingSummary = gitTrackingSummary
     }
 
     public var isProtected: Bool { ownership.isProtected }
+
+    public var isProjectScope: Bool { scopeKey != "global" }
 
     public var hasErrors: Bool {
         healthFindings.contains { $0.severity == .error }
@@ -457,7 +488,17 @@ public struct SkillRecord: Identifiable, Hashable, Sendable, Codable {
     }
 
     /// Best source URL for inspecting files or opening `SKILL.md`.
+    /// In project scope (for mounted/repo skills), prefers the active project instance so shadowed
+    /// repo-local skills never mistakenly open `~/.skillx/library/` (Red-Team F2).
     public var primarySourceURL: URL? {
+        if isProjectScope && !isAvailableFromLibraryOnly {
+            if let activeProject = agentInstances.first(where: { !$0.mountState.isBroken }) {
+                return activeProject.resolvedPath ?? activeProject.path
+            }
+            if let anyProject = agentInstances.first {
+                return anyProject.path
+            }
+        }
         if let libraryPath {
             return libraryPath
         }
@@ -496,6 +537,41 @@ public struct ScanResult: Sendable {
     ) {
         self.skills = skills
         self.lockfileErrors = lockfileErrors
+        self.scannedAt = scannedAt
+        self.durationMs = durationMs
+    }
+
+    public var isLockfileGuardTripped: Bool {
+        !lockfileErrors.isEmpty
+    }
+}
+
+public struct ProjectScanResult: Sendable {
+    public let projectSkills: [SkillRecord]
+    public let availableLibrarySkills: [SkillRecord]
+    public let lockfileErrors: [LockfileError]
+    public let isGitRepository: Bool
+    public let gitBranch: String?
+    public let escapedAgentRootErrors: [String]
+    public let scannedAt: Date
+    public let durationMs: Double
+
+    public init(
+        projectSkills: [SkillRecord],
+        availableLibrarySkills: [SkillRecord],
+        lockfileErrors: [LockfileError],
+        isGitRepository: Bool,
+        gitBranch: String?,
+        escapedAgentRootErrors: [String] = [],
+        scannedAt: Date = Date(),
+        durationMs: Double = 0
+    ) {
+        self.projectSkills = projectSkills
+        self.availableLibrarySkills = availableLibrarySkills
+        self.lockfileErrors = lockfileErrors
+        self.isGitRepository = isGitRepository
+        self.gitBranch = gitBranch
+        self.escapedAgentRootErrors = escapedAgentRootErrors
         self.scannedAt = scannedAt
         self.durationMs = durationMs
     }
